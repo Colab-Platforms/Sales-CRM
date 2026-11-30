@@ -90,6 +90,10 @@ export interface OrderTotals {
   inTransit: number;
   /** Confirmed / processing: not dispatched yet. */
   notDispatched: number;
+  /** Set when delivery is read from the salesperson's "CRM Confirmed by <name>" order tag: that tag's order count, which is the delivery base instead of `total`. */
+  deliveryTotal?: number;
+  /** Where the delivery figures came from, shown in the calculation. */
+  deliverySource?: string;
 }
 
 export interface MonthInput {
@@ -206,13 +210,14 @@ export function evaluateMonth(i: MonthInput): MonthResult {
 
   const o = i.orders;
   const prepaidPct = pct(o.prepaid, o.total);
-  const deliveryPct = pct(o.delivered, o.total);
-  const bestDeliveryPct = pct(o.delivered + o.inTransit + o.notDispatched, o.total);
+  const dTotal = o.deliveryTotal ?? o.total;
+  const deliveryPct = pct(o.delivered, dTotal);
+  const bestDeliveryPct = pct(o.delivered + o.inTransit + o.notDispatched, dTotal);
   const avgOrders = presentDays === 0 ? 0 : Math.round((o.total / presentDays) * 10) / 10;
 
   let deliveryLight: Light;
-  if (o.total > 0 && deliveryPct >= p.minDeliveryPercent) deliveryLight = "GREEN";
-  else if (o.total > 0 && bestDeliveryPct >= p.minDeliveryPercent) deliveryLight = "AMBER"; // depends on orders still on their way
+  if (dTotal > 0 && deliveryPct >= p.minDeliveryPercent) deliveryLight = "GREEN";
+  else if (dTotal > 0 && bestDeliveryPct >= p.minDeliveryPercent) deliveryLight = "AMBER"; // depends on orders still on their way
   else deliveryLight = monthOver ? "RED" : "AMBER";
 
   const conditions: Condition[] = [
@@ -233,14 +238,16 @@ export function evaluateMonth(i: MonthInput): MonthResult {
     {
       key: "DELIVERY",
       label: "Delivery Achievement",
-      actual: `${deliveryPct}%`,
-      required: `${p.minDeliveryPercent}%`,
+      // The headline is the COUNT of delivered orders, against how many are needed to reach the minimum share of this month's orders.
+      actual: `${o.delivered} delivered`,
+      required: `${Math.ceil((dTotal * p.minDeliveryPercent) / 100)} (${p.minDeliveryPercent}%)`,
       light: deliveryLight,
-      summary: `${o.delivered} delivered of ${o.total}${o.inTransit + o.notDispatched > 0 ? ` · ${o.inTransit + o.notDispatched} still on the way` : ""}`,
+      summary: `${deliveryPct}% of ${dTotal} orders delivered${o.inTransit + o.notDispatched > 0 ? ` · ${o.inTransit + o.notDispatched} still on the way` : ""}`,
       details: [
         `Orders this month (verified + returned): ${o.total}`,
+        ...(o.deliverySource ? [o.deliverySource] : []),
         `Delivered: ${o.delivered} · Returned: ${o.returned} · In transit: ${o.inTransit} · Not dispatched yet: ${o.notDispatched}`,
-        `Delivery achievement: ${o.delivered} ÷ ${o.total} = ${deliveryPct}% (minimum ${p.minDeliveryPercent}%)`,
+        `Delivery achievement: ${o.delivered} ÷ ${dTotal} = ${deliveryPct}% (minimum ${p.minDeliveryPercent}%)`,
         o.inTransit + o.notDispatched > 0 ? `If every order still on its way is delivered: ${bestDeliveryPct}%` : "Every order's delivery outcome is known.",
       ],
     },
