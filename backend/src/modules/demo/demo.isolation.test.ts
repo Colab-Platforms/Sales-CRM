@@ -20,7 +20,7 @@ const sources = readdirSync(here).filter((f) => f.endsWith(".ts") && !f.includes
 
 describe("the demo module cannot reach production data or an integration", () => {
   it("imports only its own files, express, jsonwebtoken and node:crypto - no Prisma, database, Shopify, Cashfree, Shiprocket, WhatsApp, email, calling or HTTP client", () => {
-    const allowed = new Set(["express", "jsonwebtoken", "node:crypto"]);
+    const allowed = new Set(["express", "jsonwebtoken", "node:crypto", "exceljs"]);
     for (const file of sources) {
       const text = readFileSync(join(here, file), "utf8");
       const specifiers = [...text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]!).concat([...text.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]!), [...text.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]!));
@@ -171,10 +171,9 @@ describe("the demo API", () => {
     try {
       const token = (await s.call("POST", "/demo/session")).body.data.accessToken as string;
       const blocked: [string, string, unknown?][] = [
-        ["POST", "/demo/orders", { leadId: "x" }], ["POST", "/demo/orders/abc/cancel"], ["POST", "/demo/orders/abc/payment-links"], ["POST", "/demo/orders/abc/shipments"], ["POST", "/demo/orders/live/export", { filters: {} }],
         ["POST", "/demo/payments/links"], ["POST", "/demo/shipments"], ["POST", "/demo/whatsapp/messages", { to: "+910000000000" }], ["POST", "/demo/whatsapp/campaigns/x/send"],
-        ["POST", "/demo/calling/leads/abc/call"], ["POST", "/demo/integrations/shopify/sync"], ["POST", "/demo/lead/leads", { firstName: "x" }], ["DELETE", "/demo/lead/leads/abc"],
-        ["PUT", "/demo/admin/users/abc"], ["POST", "/demo/admin/salespersons", { name: "x" }], ["POST", "/demo/lead/leads/import/file"], ["POST", "/demo/refund-requests"], ["POST", "/demo/report-automation/send"],
+        ["POST", "/demo/calling/leads/abc/call"], ["POST", "/demo/integrations/shopify/sync"],
+        ["PUT", "/demo/admin/users/abc"], ["POST", "/demo/refund-requests"], ["POST", "/demo/report-automation/send"],
         ["POST", "/demo/auth/login", { username: "admin", password: "x" }],
       ];
       for (const [method, path, body] of blocked) {

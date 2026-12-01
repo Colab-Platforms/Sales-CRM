@@ -4,8 +4,11 @@
 // Everything is fictional on purpose: surnames are "Sample"/"Demo"/"Example"..., e-mail uses the reserved example.com domain, and phone numbers start
 // +91 00000, which no Indian mobile can (they start 6-9), so nothing here can ever reach a real person.
 
-export type DemoRole = "ADMIN" | "MANAGER" | "SALESPERSON";
-export const DEMO_ROLES: DemoRole[] = ["ADMIN", "MANAGER", "SALESPERSON"];
+import { buildExtra, type DemoExtra } from "./demo.extra.js";
+
+/** The four demo personas (a demo session is always one of these). */
+export type DemoRole = "ADMIN" | "MANAGER" | "HR" | "SALESPERSON";
+export const DEMO_ROLES: DemoRole[] = ["ADMIN", "MANAGER", "HR", "SALESPERSON"];
 
 export type WorkingStatus = "NEW" | "ASSIGNED" | "RINGING" | "BUSY" | "CALL_BACK" | "FOLLOW_UP" | "SWITCHED_OFF" | "DND" | "NOT_REACHABLE" | "INTERESTED" | "NOT_INTERESTED" | "CONVERTED";
 export const WORKING_STATUSES: WorkingStatus[] = ["NEW", "ASSIGNED", "RINGING", "BUSY", "CALL_BACK", "FOLLOW_UP", "SWITCHED_OFF", "DND", "NOT_REACHABLE", "INTERESTED", "NOT_INTERESTED", "CONVERTED"];
@@ -16,7 +19,9 @@ export interface DemoUser {
   username: string;
   email: string;
   phone: string;
-  role: DemoRole;
+  /** Recruiters exist as staff records the HR screens list; they are not a demo persona. */
+  role: DemoRole | "RECRUITER";
+  status: "ACTIVE" | "INACTIVE";
   managerId: string | null;
 }
 export interface DemoLead {
@@ -44,6 +49,7 @@ export interface DemoCall {
   at: number;
   durationSeconds: number;
   notes: string | null;
+  outcome?: { id: string; name: string; code: string };
 }
 export interface DemoNote {
   id: string;
@@ -83,6 +89,12 @@ export interface DemoOrder {
   quantity: number;
   total: number;
   at: number;
+  /** Set on orders created during the session (lines, discount, shipping, address, retry key); seeded orders have one line described by productId/quantity. */
+  items?: { name: string; productId: string | null; quantity: number; unitPrice: number; custom?: boolean }[];
+  discount?: number;
+  shipping?: number;
+  address?: Record<string, string | null>;
+  idemKey?: string;
 }
 export interface DemoAbandonment {
   id: string;
@@ -100,6 +112,7 @@ export interface DemoWorld {
   tasks: DemoTask[];
   orders: DemoOrder[];
   abandonments: DemoAbandonment[];
+  extra: DemoExtra;
 }
 
 export const HOUR = 3_600_000;
@@ -134,14 +147,16 @@ export function buildDemoWorld(now: number = Date.now()): DemoWorld {
   };
   const midnight = istMidnight(now);
 
-  const person = (n: number, name: string, role: DemoRole, managerId: string | null): DemoUser => {
+  const person = (n: number, name: string, role: DemoUser["role"], managerId: string | null): DemoUser => {
     const slug = name.toLowerCase().replace(/[^a-z]+/g, ".");
-    return { id: demoId(1, n), name, username: `demo.${slug}`, email: `${slug}@example.com`, phone: demoPhone(n), role, managerId };
+    return { id: demoId(1, n), name, username: `demo.${slug}`, email: `${slug}@example.com`, phone: demoPhone(n), role, status: "ACTIVE", managerId };
   };
   const admin = person(1, "Anika Demo", "ADMIN", null);
   const managers = [person(2, "Meera Sample", "MANAGER", null), person(3, "Rahul Example", "MANAGER", null)];
   const telecallers = ["Priya Demo", "Sameer Sample", "Neha Example", "Imran Specimen", "Kavya Mockwala", "Dev Testkar", "Zoya Placeholder"].map((name, i) => person(10 + i, name, "SALESPERSON", managers[i < 4 ? 0 : 1]!.id));
-  const users = [admin, ...managers, ...telecallers];
+  const hr = person(4, "Hema Demo", "HR", null);
+  const recruiters = ["Rita Sample", "Raj Example", "Ravi Specimen"].map((name, i) => person(30 + i, name, "RECRUITER", null));
+  const users = [admin, ...managers, hr, ...recruiters, ...telecallers];
 
   const sources = ["Website", "Meta Ads", "Google Ads", "WhatsApp Enquiry", "Referral"].map((name, i) => ({ id: demoId(2, i + 1), name }));
   const products: DemoProduct[] = (
@@ -242,5 +257,6 @@ export function buildDemoWorld(now: number = Date.now()): DemoWorld {
     }
     if (rand() < 0.12) abandonments.push({ id: demoId(9, abandonments.length + 1), leadId: lead.id, at: Math.max(createdAt, now - (rand() < 0.35 ? rand() * (now - midnight) : rand() * 6 * DAY)) });
   }
-  return { builtAt: now, users, sources, products, leads, calls, notes, tasks, orders, abandonments };
+  const base = { builtAt: now, users, sources, products, leads, calls, notes, tasks, orders, abandonments };
+  return { ...base, extra: buildExtra(base, rand) };
 }
