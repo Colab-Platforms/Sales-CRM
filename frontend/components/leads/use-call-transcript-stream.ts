@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/auth-store";
+import { isDemoUser } from "@/lib/demo";
 import { callingKeys } from "@/lib/api-client/queries/calling.queries";
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:5000/api";
@@ -16,9 +17,10 @@ const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:500
 export function useCallTranscriptStream(leadId: string, callId: string, enabled: boolean) {
   const queryClient = useQueryClient();
   const token = useAuthStore((s) => s.token);
+  const demo = useAuthStore((s) => isDemoUser(s.user)); // demo calls have no transcript stream
 
   useEffect(() => {
-    if (!enabled || !token) return;
+    if (!enabled || !token || demo) return;
     const controller = new AbortController();
 
     (async () => {
@@ -54,5 +56,5 @@ export function useCallTranscriptStream(leadId: string, callId: string, enabled:
     })();
 
     return () => controller.abort();
-  }, [enabled, token, leadId, callId, queryClient]);
+  }, [enabled, token, demo, leadId, callId, queryClient]);
 }

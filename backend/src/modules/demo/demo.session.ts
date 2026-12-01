@@ -49,8 +49,7 @@ export function accessCodeMatches(given: unknown, env: Env = process.env): boole
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export const personaFor = (world: DemoWorld, role: DemoRole): DemoUser =>
-  role === "ADMIN" ? world.users.find((u) => u.role === "ADMIN")! : role === "MANAGER" ? world.users.find((u) => u.role === "MANAGER")! : world.users.find((u) => u.role === "SALESPERSON")!;
+export const personaFor = (world: DemoWorld, role: DemoRole): DemoUser => world.users.find((u) => u.role === role)!;
 
 export function signDemoToken(claims: DemoClaims, env: Env = process.env): string {
   return jwt.sign({ ...claims }, demoKey(env), { audience: DEMO_AUDIENCE, expiresIn: Math.floor(DEMO_SESSION_TTL_MS / 1000) });
