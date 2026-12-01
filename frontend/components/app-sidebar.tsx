@@ -305,6 +305,7 @@ export const NAV_BY_ROLE: Record<CurrentUser["role"], NavSection[]> = {
         },
         { title: "Call Recordings", href: "/dashboard/abandoned-leads/call-recordings", icon: Headphones },
         { title: "Performance Matrix", href: "/dashboard/performance-matrix", icon: Grid3x3 },
+        { title: "Sales Incentives", href: "/admin/sales-incentives", icon: BadgeIndianRupee },
       ],
     },
     {

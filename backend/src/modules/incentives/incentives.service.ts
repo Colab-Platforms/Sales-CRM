@@ -12,6 +12,7 @@ import { attendanceRecords } from "../attendance/attendance.service.js";
 import { soldOrders } from "../manager/manager.sales.js";
 import { dailyPerformance, totalsOf } from "./incentives.performance.js";
 import { DEFAULT_POLICY, evaluateMonth, monthDays, policyError, type DayInput, type IncentivePolicyRules, type MonthResult, type MonthStatus, type PercentBasis, type Slab } from "./incentives.calc.js";
+import { deliveryByConfirmationTag } from "./incentives.delivery.js";
 
 // ---------------------------------------------------------------------------------------------
 // Sales revenue incentives. Every figure is computed live from the CRM's own records, read-only:
@@ -130,6 +131,9 @@ class IncentivesService {
     const lastSoFar = last < today ? last : today;
     const out = new Map<string, MonthResult>();
     if (userIds.length === 0) return out;
+    // Delivery achievement is read from each person's "CRM Confirmed by <name>" order tag in Shopify; anyone it cannot be read for keeps the CRM-status figures below.
+    const names = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } });
+    const tagged = await deliveryByConfirmationTag(names, start, end);
 
     const [sold, returned, calls, attendance] = await Promise.all([
       soldOrders(userIds, start, end, { paymentMode: "ALL", orderStatus: "ALL", callStatus: "ALL", leadStatus: "ALL" }),
@@ -165,10 +169,13 @@ class IncentivesService {
     for (const userId of userIds) {
       const mine = orders.filter((o) => o.userId === userId);
       const returnedIds = returned.filter((r) => r.confirmedByUserId === userId && !seenOrders.has(r.id));
-      const ordersByDay = new Map<string, number>();
-      for (const o of mine) {
-        const day = zoneDay(o.at, TZ);
-        ordersByDay.set(day, (ordersByDay.get(day) ?? 0) + 1);
+      const byTag = tagged.get(userId);
+      const ordersByDay = new Map<string, number>(byTag ? Object.entries(byTag.byDay) : []);
+      if (!byTag) {
+        for (const o of mine) {
+          const day = zoneDay(o.at, TZ);
+          ordersByDay.set(day, (ordersByDay.get(day) ?? 0) + 1);
+        }
       }
       const records = recordsByPerson.get(userId) ?? new Map();
       const dayInputs: DayInput[] = days.map((date) => {
@@ -193,12 +200,17 @@ class IncentivesService {
           days: dayInputs,
           revenue: Math.round(mine.reduce((a, o) => a + o.cents, 0)) / 100,
           orders: {
-            total: mine.length + returnedIds.length,
-            prepaid: mine.filter((o) => o.mode === "PREPAID").length,
-            delivered,
-            returned: returnedIds.length,
-            inTransit,
-            notDispatched: mine.length - delivered - inTransit,
+            total: byTag ? byTag.total : mine.length + returnedIds.length,
+            prepaid: byTag ? byTag.prepaid : mine.filter((o) => o.mode === "PREPAID").length,
+            ...(byTag
+              ? {
+                  delivered: byTag.delivered,
+                  returned: byTag.returned,
+                  inTransit: byTag.inTransit,
+                  notDispatched: byTag.notDispatched,
+                  deliverySource: `Counted from Shopify orders tagged "CRM Confirmed by ${names.find((n) => n.id === userId)?.name ?? ""}" this month: that tag's order total is the base for orders, prepaid and delivery`,
+                }
+              : { delivered, returned: returnedIds.length, inTransit, notDispatched: mine.length - delivered - inTransit }),
           },
           policy,
         }),

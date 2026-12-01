@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Ban, ChartColumnIncreasing, CircleCheck, Clock, Phone, PhoneCall, UserCheck, UserRound, Users, UserX } from "lucide-react";
+import { ArrowRight, Ban, Wallet, ChartColumnIncreasing, CircleCheck, Clock, Phone, PhoneCall, UserCheck, UserRound, Users, UserX } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { managerAnalyticsQueryOptions } from "@/lib/api-client/queries/manager.queries";
@@ -13,6 +13,7 @@ import { managerAnalyticsApi } from "@/lib/api-client/endpoints/manager.api";
 import type { ManagerAnalytics } from "@/lib/api-client/types/manager-analytics.types";
 import { getErrorMessage } from "@/lib/api-client/client";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   callsPerProductiveHour,
   defaultFilters,
@@ -144,6 +145,27 @@ export function ManagerSalesDashboard({
           exporting={exporting}
         />
       </DashboardHeader>
+
+      {view === "overview" ? (
+        <Link
+          href="/admin/sales-incentives"
+          className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          aria-label="Open Sales Incentives"
+        >
+          <Card className="transition-all group-hover:-translate-y-0.5 group-hover:shadow-md">
+            <CardContent className="flex items-center gap-4">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                <Wallet className="size-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">Sales Incentives</p>
+                <p className="text-sm text-muted-foreground">View and manage salesperson revenue incentives, eligibility, approvals and payments.</p>
+              </div>
+              <ArrowRight className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-foreground" aria-hidden="true" />
+            </CardContent>
+          </Card>
+        </Link>
+      ) : null}
 
       {isPending ? (
         <DashboardSkeleton />

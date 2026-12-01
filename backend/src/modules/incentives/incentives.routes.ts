@@ -11,8 +11,8 @@ router.use(requireAuth);
 router.get("/me", requireRole(Role.SALESPERSON), c.getMyMonth);
 router.post("/me/queries", requireRole(Role.SALESPERSON), c.raiseQuery);
 
-// Admin: everyone's months, the policy, approval, payment, queries and the audit log.
-const admin = requireRole(Role.ADMIN);
+// Admin and manager: everyone's months, the policy, approval, payment, queries and the audit log.
+const admin = requireRole(Role.ADMIN, Role.MANAGER);
 router.get("/overview", admin, c.getOverview);
 router.get("/policy", admin, c.getPolicy);
 router.put("/policy", admin, c.setPolicy);
