@@ -8,6 +8,7 @@ import {
   type RecordingFetcher,
   type ZipEntryInfo,
 } from "./abandonment.recordings.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // The export engine. It knows nothing about Prisma, Express or pg-boss: it works against small interfaces (a repository, a blob store, a fetcher), so the same code runs in
 // production (Postgres + the real recording provider) and in the large-export tests (in-memory fakes, or the isolated database with mocked recordings).
@@ -187,7 +188,7 @@ export async function guardedRun(repo: ExportRepo, jobId: string, opts: RunOptio
     return await body();
   } catch (error) {
     if (error instanceof ExportAbort) return "skipped";
-    const message = (error instanceof Error ? error.message : "The export failed.").slice(0, 300);
+    const message = userFacingReason(error, "The export failed.").slice(0, 300);
     opts.log?.(`export ${jobId} interrupted: ${error instanceof Error ? (error.stack ?? error.message).slice(0, 600) : "unknown"}`);
     try {
       if (error instanceof FatalExportError) {

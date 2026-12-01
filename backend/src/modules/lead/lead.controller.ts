@@ -15,6 +15,7 @@ import {
   validateBulkDeleteSchema,
   validateBulkDeletePreviewSchema,
 } from "./lead.validators.js";
+import { publicMessage } from "../../utils/publicErrors.js";
 
 const leadService = new LeadService();
 
@@ -25,7 +26,7 @@ function deletionFailure(res: Response, error: any, what: string): void {
     return;
   }
   logger.error(`${what} failed: ${error?.name ?? "Error"} ${error?.code ?? ""} ${String(error?.message ?? "").replace(/\s+/g, " ").slice(0, 600)}`);
-  sendResponse(res, false, null, `${what} could not be completed because of an internal error. Each batch is all-or-nothing, so no lead was left half-deleted; leads already deleted in earlier batches stay deleted. You can run it again to continue.`, STATUS_CODES.SERVER_ERROR);
+  sendResponse(res, false, null, publicMessage(`${what} could not be completed because of an internal error. Each batch is all-or-nothing, so no lead was left half-deleted; leads already deleted in earlier batches stay deleted. You can run it again to continue.`), STATUS_CODES.SERVER_ERROR);
 }
 
 export const listLeads = async (req: AuthRequest, res: Response): Promise<void> => {

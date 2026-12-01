@@ -9,6 +9,7 @@ import { orderLockKey } from "./cashfree.apply.js";
 import type { CashfreeOrder, CashfreeOrderPayment, CreateOrderRequest } from "./cashfree.client.js";
 import { upiQrBlockReason, type CashfreeConfig } from "./cashfree.config.js";
 import { assertDirectUpiQr } from "./cashfree.upi-qr-decode.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // ORDER-SPECIFIC UPI QR (Cashfree PG "Order Pay", payment_method.upi.channel = "qrcode"): a QR that encodes the UPI payment request itself, so the customer's UPI app shows the exact amount.
 // (The QR of a Payment Link only opens the Cashfree page in a browser - see whatsapp.payment-qr.ts, which stays as the fallback.)
@@ -240,7 +241,7 @@ export async function closeOpenMethods(deps: CloseOpenMethodsDeps, paymentId: st
     }
     return "closed";
   } catch (error) {
-    await record({ action: paidByQr ? "cancel_link" : "terminate_qr_order", ok: false, error: safeMessage(redactSecrets(error instanceof Error ? error.message : String(error))) });
+    await record({ action: paidByQr ? "cancel_link" : "terminate_qr_order", ok: false, error: safeMessage(redactSecrets(userFacingReason(error, "The request to Cashfree failed"))) });
     return "failed";
   }
 }

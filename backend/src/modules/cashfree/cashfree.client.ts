@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { asRecord, asString, requestJson } from "../integrations/integrations.common.js";
 import type { CashfreeConfig } from "./cashfree.config.js";
+import { UserFacingError } from "../../utils/publicErrors.js";
 
 // The only place that talks to Cashfree. Documented contract (Cashfree PG API reference, Payment Links):
 //   POST /links                      create a link            -> link_url, link_status, cf_link_id
@@ -235,27 +236,27 @@ export class CashfreeClient {
 
   async createLink(request: CreateLinkRequest, idempotencyKey: string): Promise<CashfreeLink> {
     const link = parseLink(await this.call("POST", "/links", request, { "x-idempotency-key": idempotencyKey }));
-    if (!link || !link.linkUrl) throw new Error("Cashfree answered without a payment link");
+    if (!link || !link.linkUrl) throw new UserFacingError("Cashfree answered without a payment link");
     return link;
   }
 
   async getLink(linkId: string): Promise<CashfreeLink> {
     const link = parseLink(await this.call("GET", `/links/${encodeURIComponent(linkId)}`));
-    if (!link) throw new Error("Cashfree answered without link details");
+    if (!link) throw new UserFacingError("Cashfree answered without link details");
     return link;
   }
 
   /** The orders Cashfree created behind a link (status=ALL: this sandbox rejects status=PAID with HTTP 400; callers filter PAID themselves). Read-only (GET). */
   async getLinkOrders(linkId: string): Promise<CashfreeLinkOrder[]> {
     const orders = parseLinkOrders(await this.call("GET", `/links/${encodeURIComponent(linkId)}/orders?status=ALL`));
-    if (!orders) throw new Error("Cashfree answered without a list of orders for the link");
+    if (!orders) throw new UserFacingError("Cashfree answered without a list of orders for the link");
     return orders;
   }
 
   /** The payment attempts on one Cashfree order. Read-only (GET). */
   async getOrderPayments(cashfreeOrderId: string): Promise<CashfreeOrderPayment[]> {
     const payments = parseOrderPayments(await this.call("GET", `/orders/${encodeURIComponent(cashfreeOrderId)}/payments`));
-    if (!payments) throw new Error("Cashfree answered without a list of payments for the order");
+    if (!payments) throw new UserFacingError("Cashfree answered without a list of payments for the order");
     return payments;
   }
 
@@ -265,28 +266,28 @@ export class CashfreeClient {
    */
   async createRefund(cashfreeOrderId: string, request: CreateRefundRequest, idempotencyKey: string): Promise<CashfreeRefund> {
     const refund = parseRefund(await this.call("POST", `/orders/${encodeURIComponent(cashfreeOrderId)}/refunds`, request, { "x-idempotency-key": idempotencyKey }));
-    if (!refund) throw new Error("Cashfree answered without refund details");
+    if (!refund) throw new UserFacingError("Cashfree answered without refund details");
     return refund;
   }
 
   /** Get Refund (read-only): GET /orders/{order_id}/refunds/{refund_id}. */
   async getRefund(cashfreeOrderId: string, refundId: string): Promise<CashfreeRefund> {
     const refund = parseRefund(await this.call("GET", `/orders/${encodeURIComponent(cashfreeOrderId)}/refunds/${encodeURIComponent(refundId)}`));
-    if (!refund) throw new Error("Cashfree answered without refund details");
+    if (!refund) throw new UserFacingError("Cashfree answered without refund details");
     return refund;
   }
 
   /** Create Order: POST /orders. The idempotency key (a UUID) makes a retry of the SAME request safe. */
   async createOrder(request: CreateOrderRequest, idempotencyKey: string): Promise<CashfreeOrder> {
     const order = parseOrder(await this.call("POST", "/orders", request, { "x-idempotency-key": idempotencyKey }));
-    if (!order || !order.paymentSessionId) throw new Error("Cashfree answered without an order and payment session");
+    if (!order || !order.paymentSessionId) throw new UserFacingError("Cashfree answered without an order and payment session");
     return order;
   }
 
   /** Get Order (read-only): GET /orders/{order_id}. */
   async getOrder(orderId: string): Promise<CashfreeOrder> {
     const order = parseOrder(await this.call("GET", `/orders/${encodeURIComponent(orderId)}`));
-    if (!order) throw new Error("Cashfree answered without order details");
+    if (!order) throw new UserFacingError("Cashfree answered without order details");
     return order;
   }
 
@@ -294,7 +295,7 @@ export class CashfreeClient {
   async payUpiQr(paymentSessionId: string, idempotencyKey: string): Promise<{ png: Buffer; cfPaymentId: string | null; paymentAmount: string | null }> {
     const request: PayUpiQrRequest = { payment_session_id: paymentSessionId, payment_method: { upi: { channel: "qrcode" } } };
     const qr = parseUpiQrPay(await this.call("POST", "/orders/sessions", request, { "x-idempotency-key": idempotencyKey }));
-    if (!qr) throw new Error("Cashfree answered without a usable UPI QR image");
+    if (!qr) throw new UserFacingError("Cashfree answered without a usable UPI QR image");
     return qr;
   }
 
@@ -304,7 +305,7 @@ export class CashfreeClient {
    */
   async terminateOrder(orderId: string, idempotencyKey: string): Promise<CashfreeOrder> {
     const order = parseOrder(await this.call("PATCH", `/orders/${encodeURIComponent(orderId)}`, { order_status: "TERMINATED" }, { "x-idempotency-key": idempotencyKey }));
-    if (!order) throw new Error("Cashfree answered without order details");
+    if (!order) throw new UserFacingError("Cashfree answered without order details");
     return order;
   }
 

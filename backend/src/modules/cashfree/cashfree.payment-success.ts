@@ -12,12 +12,13 @@ import { advisoryLock, asRecord, safeMessage, type Db } from "../integrations/in
 import { ShopifyClient } from "../shopify/shopify.client.js";
 import { fromCents, toCents } from "../shopify/shopify.money.js";
 import { computePaymentBreakdown } from "../orders/orders.filters.js";
-import { ShopifyConfigError, loadShopifyConfig } from "../shopify/shopify.config.js";
-import { markShopifyOrderPaid, ShopifyOrderMarkAsPaidError } from "../shopify/shopify.orders.write.js";
-import { reconcilePrepaidUpgrade, readShopifyOrderTotals, ShopifyReconcileError } from "../shopify/shopify.orders.reconcile.js";
+import { loadShopifyConfig } from "../shopify/shopify.config.js";
+import { markShopifyOrderPaid } from "../shopify/shopify.orders.write.js";
+import { reconcilePrepaidUpgrade, readShopifyOrderTotals } from "../shopify/shopify.orders.reconcile.js";
 import { readOffer } from "../orders/orders.prepaid-upgrade.hooks.js";
 import { notifyPaymentSuccess, type OrderNotifyDeps } from "../whatsapp/whatsapp.order-notify.service.js";
 import type { MessageItem } from "../whatsapp/whatsapp.order-message.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 const messageItems = (items: { productNameSnapshot: string; variantNameSnapshot: string | null; quantity: number }[]): MessageItem[] =>
   items.map((i) => ({ name: i.productNameSnapshot, variant: i.variantNameSnapshot, quantity: i.quantity }));
@@ -71,7 +72,7 @@ export async function syncShopifyPayment(tx: Db, orderId: string, ctx: SyncCtx):
   try {
     client = (ctx.getShopifyClient ?? (() => new ShopifyClient(loadShopifyConfig())))();
   } catch (error) {
-    const reason = error instanceof ShopifyConfigError ? error.message : safeMessage(error instanceof Error ? error.message : String(error));
+    const reason = safeMessage(userFacingReason(error, "Shopify could not be updated"));
     await tx.order.update({ where: { id: orderId }, data: { metadata: { ...meta, shopifyPaymentSync: { status: "failed", failedAt: now.toISOString(), reason } } as Prisma.InputJsonValue } });
     return { status: "failed", reason };
   }
@@ -148,7 +149,7 @@ export async function syncShopifyPayment(tx: Db, orderId: string, ctx: SyncCtx):
     await tx.activity.create({ data: { ...base, type: ActivityType.PAYMENT_STATUS_CHANGED, title: `Shopify payment synced (order ${order.orderNumber})`, description: crmDiscount ? `Shopify order edited for the ${crmDiscount.discountAmount} CRM discount and ${crmDiscount.prepaidAmount} recorded as paid` : upgrade ? `Shopify order edited for the ${upgrade.discountAmount} prepaid discount and ${upgrade.prepaidAmount} recorded as paid` : "Shopify order marked as paid", metadata: { provider: "SHOPIFY", event: "SHOPIFY_PAYMENT_SYNCED", financialStatus: result.financialStatus, ...detail } } });
     return { status: "synced" };
   } catch (error) {
-    const reason = error instanceof ShopifyOrderMarkAsPaidError || error instanceof ShopifyReconcileError ? safeMessage(error.message) : safeMessage(error instanceof Error ? error.message : String(error));
+    const reason = safeMessage(userFacingReason(error, "Shopify could not be updated"));
     await tx.order.update({ where: { id: orderId }, data: { metadata: { ...meta, shopifyPaymentSync: { status: "failed", failedAt: now.toISOString(), reason } } as Prisma.InputJsonValue } });
     await tx.activity.create({ data: { ...base, type: ActivityType.PAYMENT_STATUS_CHANGED, title: `Shopify payment sync failed (order ${order.orderNumber})`, description: reason, metadata: { provider: "SHOPIFY", event: "SHOPIFY_PAYMENT_SYNC_FAILED" } } });
     logger.warn(`Shopify payment sync failed for order ${orderId}: ${reason}`);

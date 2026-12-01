@@ -33,6 +33,7 @@ import {
   renderWhatsAppFormatting,
   substituteExamples,
 } from "@/lib/whatsapp-template-builder";
+import { checkVariablePlacement, parameterNameProblems } from "@/lib/whatsapp-template-placement";
 import { useAuthStore } from "@/stores/auth-store";
 import type { TemplateButton, TemplateButtonType, TemplateComponents, TemplateHeader, TemplateHeaderType, SubmitTemplateResult, WhatsAppProvider, WhatsAppTemplate } from "@/lib/api-client/types/whatsapp-templates.types";
 
@@ -122,6 +123,8 @@ export function TemplateFormDialog({ open, onOpenChange, template, onSaved }: Te
   const updateMutation = useUpdateTemplateMutation();
   const pending = createMutation.isPending || updateMutation.isPending || submitMutation.isPending;
   const variables = useMemo(() => extractVariables(body), [body]);
+  const placementIssues = useMemo(() => checkVariablePlacement(body), [body]);
+  const nameIssues = useMemo(() => parameterNameProblems(variables), [variables]);
 
   // Drop example values for variables no longer in the body, and never lose one still present.
   function handleBodyChange(next: string) {
@@ -339,6 +342,17 @@ export function TemplateFormDialog({ open, onOpenChange, template, onSaved }: Te
                   className={textareaClass}
                 />
                 <p className="text-xs text-muted-foreground">Formatting: *bold*, _italic_, ~strikethrough~. Insert a variable as {"{{name}}"}.</p>
+                {nameIssues.length > 0 ? (
+                  <div role="alert" className="grid gap-1 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-xs text-destructive" data-testid="name-length-warning">
+                    {nameIssues.map((m) => <p key={m}>• {m}</p>)}
+                  </div>
+                ) : null}
+                {placementIssues.length > 0 ? (
+                  <div role="alert" className="grid gap-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-200" data-testid="placement-warning">
+                    <p className="font-medium">Meta is likely to reject this body:</p>
+                    {placementIssues.map((i) => <p key={i.code}>• {i.message}</p>)}
+                  </div>
+                ) : null}
 
                 {variables.length > 0 ? (
                   <div className="grid gap-2 rounded-lg bg-muted/40 p-3">

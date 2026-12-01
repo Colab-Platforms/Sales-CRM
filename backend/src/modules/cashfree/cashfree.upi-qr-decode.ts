@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { PNG } from "pngjs";
 import { toCents } from "../shopify/shopify.money.js";
+import { UserFacingError } from "../../utils/publicErrors.js";
 
 // jsQR is a CommonJS package: loaded with require so it behaves the same under tsx and the compiled build.
 const jsQR = createRequire(import.meta.url)("jsqr") as (data: Uint8ClampedArray, width: number, height: number) => { data: string } | null;
@@ -58,12 +59,12 @@ export function inspectQrText(text: string | null): QrInspection {
  */
 export function assertDirectUpiQr(png: Buffer, expected: { amount: string; currency: string; /** The merchant's UPI id (CASHFREE_UPI_QR_EXPECTED_PAYEE) when it is known: the QR must pay exactly that payee. */ payee?: string }): QrInspection {
   const found = inspectQrText(decodeQrPng(png));
-  if (found.kind === "web_link") throw new Error("Cashfree's QR opens a web page (a checkout or payment link), not a UPI payment screen, so it was not used.");
-  if (found.kind === "unreadable") throw new Error("Cashfree's QR image could not be read as a QR code, so it was not used.");
-  if (found.kind === "other") throw new Error("Cashfree's QR is not a UPI payment request (upi://pay), so it was not used.");
-  if (!found.hasPayee) throw new Error("Cashfree's UPI QR has no payee, so it was not used.");
-  if (expected.payee && found.payee?.trim().toLowerCase() !== expected.payee.trim().toLowerCase()) throw new Error("Cashfree's UPI QR pays a different payee than the configured merchant UPI id, so it was not used.");
-  if (!found.amount || toCents(found.amount) !== toCents(expected.amount)) throw new Error("Cashfree's UPI QR does not carry the payment's exact amount, so it was not used.");
-  if ((found.currency ?? "").toUpperCase() !== expected.currency.toUpperCase()) throw new Error("Cashfree's UPI QR does not carry the payment's currency, so it was not used.");
+  if (found.kind === "web_link") throw new UserFacingError("Cashfree's QR opens a web page (a checkout or payment link), not a UPI payment screen, so it was not used.");
+  if (found.kind === "unreadable") throw new UserFacingError("Cashfree's QR image could not be read as a QR code, so it was not used.");
+  if (found.kind === "other") throw new UserFacingError("Cashfree's QR is not a UPI payment request (upi://pay), so it was not used.");
+  if (!found.hasPayee) throw new UserFacingError("Cashfree's UPI QR has no payee, so it was not used.");
+  if (expected.payee && found.payee?.trim().toLowerCase() !== expected.payee.trim().toLowerCase()) throw new UserFacingError("Cashfree's UPI QR pays a different payee than the configured merchant UPI id, so it was not used.");
+  if (!found.amount || toCents(found.amount) !== toCents(expected.amount)) throw new UserFacingError("Cashfree's UPI QR does not carry the payment's exact amount, so it was not used.");
+  if ((found.currency ?? "").toUpperCase() !== expected.currency.toUpperCase()) throw new UserFacingError("Cashfree's UPI QR does not carry the payment's currency, so it was not used.");
   return found;
 }

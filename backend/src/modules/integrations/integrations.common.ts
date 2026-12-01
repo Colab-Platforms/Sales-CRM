@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "../../../generated/prisma/client.js";
+import { describeError } from "../../utils/safeError.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // Small pieces shared by the Cashfree and Shiprocket integrations. Nothing here knows about either provider's API.
 
@@ -45,6 +47,15 @@ export function safeMessage(text: unknown, fallback = "Request failed"): string 
   const cleaned = raw.replace(CREDENTIAL_LIKE, "[REDACTED]").replace(/\s+/g, " ").trim();
   return (cleaned || fallback).slice(0, 300);
 }
+
+/** The reason to show, or to save on a record, for a caught error: a recognised error keeps its text (redacted and capped), anything unrecognised gives `fallback`. */
+export const userReason = (error: unknown, fallback: string): string => safeMessage(userFacingReason(error, fallback), fallback);
+
+/** The technical cause, for the SERVER LOG only: scrubbed of credentials, connection strings and contact details. Never put it in a response or on a record. */
+export const logReason = (error: unknown): string => {
+  const { name, code, message } = describeError(error);
+  return safeMessage(`${name}${code ? ` ${code}` : ""}: ${message}`);
+};
 
 export interface HttpRequest {
   provider: ProviderName;

@@ -11,6 +11,7 @@ import { Prisma } from "../../../generated/prisma/client.js";
 import LeadService from "../lead/lead.service.js";
 import type { ParsedAbandonment } from "../shiprocket/shiprocket.abandonment.mapper.js";
 import { ASSIGN_TX_OPTIONS, SAVE_TX_OPTIONS, saveAbandonment } from "../shiprocket/shiprocket.abandonment.processor.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // CSV upload of abandoned leads, shaped like the normal lead import (preview a mapped file, then confirm):
 // each valid row goes through the SAME save step as a live Shiprocket Checkout delivery (saveAbandonment), so an
@@ -234,7 +235,8 @@ class AbandonmentImportService {
           logger.warn(`abandonment.import assign_failed batch=${batch.id} row=${index + 2} reason=${error instanceof Error ? error.message.slice(0, 120) : "unknown"}`);
         }
       } catch (error) {
-        failed.push({ row: index + 2, reason: error instanceof Error ? error.message.slice(0, 200) : "Could not save this row" });
+        logger.warn(`abandonment.import row_failed batch=${batch.id} row=${index + 2} reason=${error instanceof Error ? error.message.slice(0, 200) : "unknown"}`);
+        failed.push({ row: index + 2, reason: userFacingReason(error, "Could not save this row").slice(0, 200) });
       }
     });
 
