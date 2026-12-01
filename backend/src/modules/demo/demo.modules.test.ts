@@ -256,7 +256,6 @@ describe("abandoned leads, recordings, performance matrix and incentives", () =>
       assert.equal(m.slots.length, 10);
       assert.equal((await call("GET", "/demo/performance-matrix?date=2099-01-01", t.MANAGER)).status, 400);
 
-      assert.equal((await call("GET", "/demo/incentives/overview", t.MANAGER)).status, 403);
       const month = "2026-10";
       const overview = (await call("GET", `/demo/incentives/overview?month=${month}`, t.ADMIN)).body.data;
       assert.equal(overview.rows.length, 7);
@@ -289,6 +288,62 @@ describe("abandoned leads, recordings, performance matrix and incentives", () =>
       const policy = (await call("GET", "/demo/incentives/policy", t.ADMIN)).body.data;
       assert.equal((await call("PUT", "/demo/incentives/policy", t.ADMIN, { rules: { ...policy.rules, slabs: [{ minRevenue: 100, amount: 5 }, { minRevenue: 100, amount: 9 }] } })).status, 400, "duplicate slab starts are refused");
       assert.equal((await call("PUT", "/demo/incentives/policy", t.ADMIN, { rules: { ...policy.rules, slabs: [{ minRevenue: 1000, amount: 100 }, { minRevenue: 5000, percent: 5 }], percentBasis: "TOTAL" } })).status, 200);
+    } finally {
+      close();
+    }
+  });
+
+  // The real routes (incentives.routes.ts) give Admin and Manager the same eleven incentive endpoints, with no team filter.
+  for (const role of ["ADMIN", "MANAGER"] as const) {
+    it(`${role} can use every incentive screen and workflow, for every salesperson`, async () => {
+      const { call, t, close } = await boot();
+      try {
+        const as = (method: string, path: string, body?: unknown) => call(method, `/demo/incentives${path}`, t[role], body);
+        const month = "2026-10";
+        const overview = await as("GET", `/overview?month=${month}`);
+        assert.equal(overview.status, 200);
+        const rows = overview.body.data.rows as any[];
+        assert.equal(rows.length, 7, "all salespeople, both managers' teams");
+        for (const r of rows) assert.equal((await as("GET", `/salespeople/${r.id}/${month}`)).status, 200, r.name);
+        assert.ok(Array.isArray((await as("GET", `/salespeople/${rows[0].id}/${month}`)).body.data.history));
+
+        const q = (await call("POST", "/demo/incentives/me/queries", t.SALESPERSON, { month, message: "Please check my revenue for the month." })).body.data;
+        assert.ok(((await as("GET", "/queries")).body.data as any[]).some((x) => x.id === q.id));
+        assert.equal((await as("POST", `/queries/${q.id}/resolve`, { response: "Checked." })).body.data.status, "RESOLVED");
+
+        const policy = (await as("GET", "/policy")).body.data;
+        assert.equal((await as("PUT", "/policy", { rules: policy.rules })).status, 200);
+
+        const eligible = rows.find((r) => r.status === "ELIGIBLE");
+        assert.ok(eligible, "the seeded month has an eligible salesperson");
+        const base = `/salespeople/${eligible.id}/${month}`;
+        assert.equal((await as("POST", `${base}/reject`, { reason: "Checking the numbers" })).body.data.record.status, "REJECTED");
+        assert.equal((await as("POST", `${base}/reopen`)).status, 200);
+        assert.equal((await as("POST", `${base}/payment`, { paymentRef: "UTR12345" })).status, 409, "pay only after approval");
+        assert.equal((await as("POST", `${base}/approve`)).body.data.record.status, "APPROVED");
+        assert.equal((await as("POST", `${base}/payment`, { paymentRef: "UTR12345" })).body.data.record.status, "PAID");
+        assert.equal((await as("POST", `${base}/reopen`)).status, 409, "a paid month stays paid");
+        assert.ok(((await as("GET", "/audit")).body.data as any[]).some((a) => a.action === "PAID"));
+        assert.equal((await as("GET", "/me")).status, 403, "the personal plan is the salesperson's only");
+      } finally {
+        close();
+      }
+    });
+  }
+
+  it("HR and Telecaller are refused every incentive management endpoint, and one demo session's decisions never reach another", async () => {
+    const { call, t, close } = await boot();
+    try {
+      const month = "2026-10";
+      const rows = (await call("GET", `/demo/incentives/overview?month=${month}`, t.MANAGER)).body.data.rows as any[];
+      const eligible = rows.find((r) => r.status === "ELIGIBLE");
+      const base = `/salespeople/${eligible.id}/${month}`;
+      const managed: [string, string][] = [["GET", "/overview"], ["GET", "/policy"], ["PUT", "/policy"], ["GET", "/queries"], ["POST", "/queries/x/resolve"], ["GET", "/audit"], ["GET", base], ["POST", `${base}/approve`], ["POST", `${base}/payment`], ["POST", `${base}/reject`], ["POST", `${base}/reopen`]];
+      for (const role of ["HR", "SALESPERSON"]) for (const [method, path] of managed) assert.equal((await call(method, `/demo/incentives${path}`, t[role], method === "GET" ? undefined : {})).status, 403, `${role} ${method} ${path}`);
+
+      assert.equal((await call("POST", `/demo/incentives${base}/approve`, t.MANAGER)).status, 200);
+      const other = (await call("POST", "/demo/session")).body.data.accessToken;
+      assert.equal((await call("GET", `/demo/incentives${base}`, other)).body.data.record, null);
     } finally {
       close();
     }

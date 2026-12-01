@@ -1,4 +1,4 @@
-// Demo Performance Matrix (Admin, Manager) and Sales Incentives (Telecaller's own plan; Admin's overview, policy, queries, approvals and payments). The numbers are generated
+// Demo Performance Matrix (Admin, Manager) and Sales Incentives (Telecaller's own plan; Admin's and Manager's overview, policy, queries, approvals and payments). The numbers are generated
 // from the session's fictional shifts and orders and are consistent per person and day. Approving, rejecting and "paying" only record entries in the session: no money moves.
 import type { Request, Router } from "express";
 import { DAY, HOUR, demoId, istDay, type DemoUser, type DemoWorld } from "./demo.data.js";
@@ -28,7 +28,6 @@ export const initialIncentives = (): DemoIncentives => ({
 export function registerPerf(router: Router, c: Ctx): void {
   const { w, v, ok, fail, roles } = c;
   const staff = roles("ADMIN", "MANAGER");
-  const adminOnly = roles("ADMIN");
   const inc = (req: Request) => (w(req).extra.incentives ??= initialIncentives());
   const now = () => Date.now();
 
@@ -133,6 +132,9 @@ export function registerPerf(router: Router, c: Ctx): void {
   };
   const log = (req: Request, action: string, userId: string, m: string, details: Record<string, unknown> = {}) => inc(req).history.push({ id: demoId(34, ++w(req).extra.counter), action, by: v(req).user.id, userId, month: m, at: now(), details });
 
+  // As in the real CRM (incentives.routes.ts): Admin and Manager both manage incentives, for every salesperson - not only a Manager's own team.
+  const everySalesperson = (world: DemoWorld) => world.users.filter((u) => u.role === "SALESPERSON");
+
   router.get("/incentives/me", roles("SALESPERSON"), (req, res) => ok(res, monthView(w(req), req, v(req).user, month(req.query.month), false)));
   router.post("/incentives/me/queries", roles("SALESPERSON"), (req, res) => {
     const message = text((req.body ?? {}).message, 1000);
@@ -141,12 +143,12 @@ export function registerPerf(router: Router, c: Ctx): void {
     inc(req).queries.unshift(q);
     ok(res, { id: q.id, message: q.message, status: q.status, response: null, resolvedBy: null, resolvedAt: null, createdAt: iso(q.createdAt) }, "Query sent (demo)", 201);
   });
-  router.get("/incentives/overview", adminOnly, (req, res) => {
+  router.get("/incentives/overview", staff, (req, res) => {
     const world = w(req);
     const m = month(req.query.month);
     const today = istDay(now());
     const from = text(req.query.from) || `${m}-01`, to = text(req.query.to) || (m === today.slice(0, 7) ? today : `${m}-28`);
-    const people = views.teamFor(world, v(req));
+    const people = everySalesperson(world).filter((u) => u.status === "ACTIVE");
     const perf = (u: DemoUser, a: string, b: string) => { let days = 0, present = 0, met = 0, calls = 0, orders = 0, net = 0; for (let d = Date.parse(`${a}T00:00:00Z`); d <= Date.parse(`${b}T00:00:00Z`); d += DAY) { const date = new Date(d).toISOString().slice(0, 10); if (date > today) break; days++; const r = dayRecord(world, u, date, today, now()); if (r?.status === "PRESENT") { present++; const cl = Math.round(26 + hash(`c${u.id}${date}`) * 40); calls += cl; net += Math.round((r.workingMs - r.breakMs) / MIN); if (cl >= 30) met++; if (hash(`ord${u.id}${date}`) < 0.3) orders++; } } return { from: a, to: b, days, presentDays: present, metDays: met, calls, orders, revenue: 0, netLoginMinutes: net }; };
     const lastDay = (u: DemoUser, date: string) => { if (date > today) return null; const one = perf(u, date, date); return { date, present: one.presentDays === 1, calls: one.calls, orders: one.orders, netLoginMinutes: one.netLoginMinutes, met: one.metDays === 1 }; };
     ok(res, { month: m, today, range: { from, to, weekFrom: istDay(Date.parse(`${to}T00:00:00Z`) - 6 * DAY) }, targets: { minNetLoginMinutes: rulesOf(req).minNetLoginMinutes, minDailyCalls: rulesOf(req).minDailyCalls }, policy: { percentBasis: rulesOf(req).percentBasis ?? null, configured: true }, rows: people.map((u) => {
@@ -155,8 +157,8 @@ export function registerPerf(router: Router, c: Ctx): void {
       return { id: u.id, name: u.name, employeeId: `EMP-${u.id.slice(-3)}`, revenue: c2.revenue, currentSlab: c2.result.currentSlab, conditions: c2.result.conditions.map((x) => ({ key: x.key, label: x.label, light: x.light, actual: x.actual })), incentive: rec?.amount ?? c2.slabIncentive, status: c2.status, statusReason: c2.result.statusReason, eligibility: rec ? (rec.status === "REJECTED" ? c2.liveStatus : "ELIGIBLE") : c2.liveStatus, approvalStatus: rec ? (rec.status === "REJECTED" ? "REJECTED" : "APPROVED") : c2.status === "ELIGIBLE" ? "PENDING" : "NOT_DUE", paymentStatus: rec?.status === "PAID" ? "PAID" : rec?.status === "APPROVED" ? "UNPAID" : "NOT_DUE", calculatedIncentive: c2.slabIncentive, approvedAmount: rec && rec.status !== "REJECTED" ? rec.amount : null, paidAmount: rec?.status === "PAID" ? rec.amount : null, performance: { range: perf(u, from, to), day: lastDay(u, to), week: perf(u, istDay(Date.parse(`${to}T00:00:00Z`) - 6 * DAY), to) }, openQueries: inc(req).queries.filter((x) => x.userId === u.id && x.status === "OPEN").length };
     }) });
   });
-  router.get("/incentives/policy", adminOnly, (req, res) => ok(res, { rules: inc(req).policy.rules, configured: true, updatedAt: inc(req).policy.updatedAt ? iso(inc(req).policy.updatedAt!) : null }));
-  router.put("/incentives/policy", adminOnly, (req, res) => {
+  router.get("/incentives/policy", staff, (req, res) => ok(res, { rules: inc(req).policy.rules, configured: true, updatedAt: inc(req).policy.updatedAt ? iso(inc(req).policy.updatedAt!) : null }));
+  router.put("/incentives/policy", staff, (req, res) => {
     const r = ((req.body ?? {}).rules ?? req.body ?? {}) as Record<string, any>;
     const slabs = Array.isArray(r.slabs) ? r.slabs : [];
     if (!slabs.length || slabs.some((s: any) => !(Number(s.minRevenue) >= 0) || !((Number(s.amount) > 0) !== (Number(s.percent) > 0)))) return void fail(res, 400, "Each slab needs a minimum revenue and either an amount or a percentage.");
@@ -167,8 +169,8 @@ export function registerPerf(router: Router, c: Ctx): void {
     inc(req).policy.updatedAt = now();
     ok(res, { rules: inc(req).policy.rules, configured: true, updatedAt: iso(now()) }, "Policy saved (demo)");
   });
-  router.get("/incentives/queries", adminOnly, (req, res) => { const users = views.userMap(w(req)); ok(res, inc(req).queries.map((x) => ({ id: x.id, message: x.message, status: x.status, response: x.response, resolvedBy: x.resolvedBy, resolvedAt: x.resolvedAt ? iso(x.resolvedAt) : null, createdAt: iso(x.createdAt), userId: x.userId, name: users.get(x.userId)?.name ?? "", month: x.month }))); });
-  router.post("/incentives/queries/:id/resolve", adminOnly, (req, res) => {
+  router.get("/incentives/queries", staff, (req, res) => { const users = views.userMap(w(req)); ok(res, inc(req).queries.map((x) => ({ id: x.id, message: x.message, status: x.status, response: x.response, resolvedBy: x.resolvedBy, resolvedAt: x.resolvedAt ? iso(x.resolvedAt) : null, createdAt: iso(x.createdAt), userId: x.userId, name: users.get(x.userId)?.name ?? "", month: x.month }))); });
+  router.post("/incentives/queries/:id/resolve", staff, (req, res) => {
     const q = inc(req).queries.find((x) => x.id === req.params.id);
     if (!q) return void fail(res, 404, "Query not found");
     if (q.status === "RESOLVED") return void fail(res, 409, "Already resolved.");
@@ -176,10 +178,10 @@ export function registerPerf(router: Router, c: Ctx): void {
     q.status = "RESOLVED"; q.response = text((req.body ?? {}).response, 1000); q.resolvedBy = v(req).user.name; q.resolvedAt = now();
     ok(res, { id: q.id, status: q.status, response: q.response }, "Resolved (demo)");
   });
-  router.get("/incentives/audit", adminOnly, (req, res) => { const users = views.userMap(w(req)); ok(res, inc(req).history.slice().reverse().map((x) => ({ id: x.id, action: x.action, actor: users.get(x.by)?.name ?? null, salesperson: users.get(x.userId)?.name ?? null, month: x.month, details: x.details, createdAt: iso(x.at) }))); });
-  const target = (req: Request) => { const u = views.teamFor(w(req), v(req)).find((x) => x.id === req.params.userId); return u && /^\d{4}-\d{2}$/.test(String(req.params.month)) ? { u, m: String(req.params.month) } : null; };
-  router.get("/incentives/salespeople/:userId/:month", adminOnly, (req, res) => { const t = target(req); return t ? ok(res, monthView(w(req), req, t.u, t.m, true)) : fail(res, 404, "Salesperson not found"); });
-  router.post("/incentives/salespeople/:userId/:month/approve", adminOnly, (req, res) => {
+  router.get("/incentives/audit", staff, (req, res) => { const users = views.userMap(w(req)); ok(res, inc(req).history.slice().reverse().map((x) => ({ id: x.id, action: x.action, actor: users.get(x.by)?.name ?? null, salesperson: users.get(x.userId)?.name ?? null, month: x.month, details: x.details, createdAt: iso(x.at) }))); });
+  const target = (req: Request) => { const u = everySalesperson(w(req)).find((x) => x.id === req.params.userId); return u && /^\d{4}-\d{2}$/.test(String(req.params.month)) ? { u, m: String(req.params.month) } : null; };
+  router.get("/incentives/salespeople/:userId/:month", staff, (req, res) => { const t = target(req); return t ? ok(res, monthView(w(req), req, t.u, t.m, true)) : fail(res, 404, "Salesperson not found"); });
+  router.post("/incentives/salespeople/:userId/:month/approve", staff, (req, res) => {
     const t = target(req); if (!t) return void fail(res, 404, "Salesperson not found");
     const c2 = compute(w(req), req, t.u, t.m);
     if (c2.rec && c2.rec.status !== "REJECTED") return void fail(res, 409, "This month is already approved.");
@@ -189,7 +191,7 @@ export function registerPerf(router: Router, c: Ctx): void {
     log(req, "APPROVED", t.u.id, t.m, { amount: c2.slabIncentive });
     ok(res, monthView(w(req), req, t.u, t.m, true), "Approved (demo)");
   });
-  router.post("/incentives/salespeople/:userId/:month/reject", adminOnly, (req, res) => {
+  router.post("/incentives/salespeople/:userId/:month/reject", staff, (req, res) => {
     const t = target(req); if (!t) return void fail(res, 404, "Salesperson not found");
     const reason = text((req.body ?? {}).reason, 500);
     if (reason.length < 3) return void fail(res, 400, "Give a reason for the rejection.");
@@ -199,7 +201,7 @@ export function registerPerf(router: Router, c: Ctx): void {
     log(req, "REJECTED", t.u.id, t.m, { reason });
     ok(res, monthView(w(req), req, t.u, t.m, true), "Rejected (demo)");
   });
-  router.post("/incentives/salespeople/:userId/:month/payment", adminOnly, (req, res) => {
+  router.post("/incentives/salespeople/:userId/:month/payment", staff, (req, res) => {
     const t = target(req); if (!t) return void fail(res, 404, "Salesperson not found");
     const rec = inc(req).records[`${t.u.id}:${t.m}`];
     if (!rec || rec.status !== "APPROVED") return void fail(res, 409, rec?.status === "PAID" ? "Already marked as paid." : "Only an approved month can be marked as paid.");
@@ -209,7 +211,7 @@ export function registerPerf(router: Router, c: Ctx): void {
     log(req, "PAID", t.u.id, t.m, { reference: rec.paymentRef });
     ok(res, monthView(w(req), req, t.u, t.m, true), "Recorded as paid (demo - no money moved)");
   });
-  router.post("/incentives/salespeople/:userId/:month/reopen", adminOnly, (req, res) => {
+  router.post("/incentives/salespeople/:userId/:month/reopen", staff, (req, res) => {
     const t = target(req); if (!t) return void fail(res, 404, "Salesperson not found");
     const rec = inc(req).records[`${t.u.id}:${t.m}`];
     if (!rec) return void fail(res, 409, "This month has not been decided yet.");
