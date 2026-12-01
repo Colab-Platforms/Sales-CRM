@@ -6,6 +6,7 @@ import { sumCents, toCents } from "../shopify/shopify.money.js";
 import type { ShopifyClient } from "../shopify/shopify.client.js";
 import OrdersService from "./orders.service.js";
 import { recordConfirmation } from "./orders.confirmation.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // The prepaid lifecycle, second half. A prepaid CRM order is created as a PAYMENT REQUEST (status PENDING_PAYMENT, one PENDING Payment holding the Cashfree link) and is NOT sent to Shopify - Shopify has no
 // "prepaid pending" state. Only when the payment is VERIFIED does this run: either Cashfree's verified result (webhook signature + amount/currency + link reference are checked in cashfree.apply.ts / the webhook
@@ -73,7 +74,7 @@ export async function confirmPaidPrepaidOrder(db: Runner, orderId: string, deps:
     if (pushed.status === "skipped") return { confirmed: true, shopify: "not_applicable", reason: pushed.reason }; // saved decision: Shopify sync OFF for this order
     return { confirmed: true, shopify: pushed.status === "created" ? "created" : "already_linked" };
   } catch (error) {
-    const reason = safeMessage(error instanceof Error ? error.message : String(error));
+    const reason = safeMessage(userFacingReason(error, "The Shopify order could not be created"));
     logger.warn(`Shopify order creation after verified payment errored for order ${orderId}: ${reason}`);
     await recordFailure(db, orderId, reason, now).catch(() => undefined);
     return { confirmed: true, shopify: "failed", reason };

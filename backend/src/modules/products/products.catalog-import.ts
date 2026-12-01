@@ -9,6 +9,7 @@ import { parse } from "csv-parse";
 import { prisma } from "@/lib/prisma.js";
 import type { DbClient } from "@/lib/leadScope.js";
 import { headerKey, parseCatalogRow, type ParsedCatalogRow } from "./products.catalog-parse.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 export const BATCH_SIZE = 500;
 const MAX_FAILED_ROWS_KEPT = 50_000;
@@ -226,7 +227,7 @@ export async function startCatalogImport(input: { path: string; fileName: string
       job.status = "completed";
     } catch (error) {
       job.status = "failed";
-      job.error = error instanceof Error ? error.message : "Import failed";
+      job.error = userFacingReason(error, "Import failed");
     } finally {
       job.finishedAt = new Date().toISOString();
       await input.cleanup?.();

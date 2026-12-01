@@ -3,6 +3,7 @@
 //
 // Every test runs inside ONE transaction that is always rolled back - mirrors orders.create.db-test.ts.
 // No real Shopify/Cashfree/WhatsApp call is ever made: every external dependency is injected.
+import { ShopifyApiError } from "../shopify/shopify.client.js";
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -584,7 +585,7 @@ describe("cancel / revert of an order on a customer with no owner or group (the 
     await inRollback(async (tx) => {
       const rep = await tx.user.create({ data: { name: "Test Two", username: `t-${uid()}`, role: Role.SALESPERSON } });
       const { order } = await externallyPaidOrder(tx, rep);
-      const failing = fakeShopifyClient(async () => { throw new Error("Shopify rejected the cancellation"); });
+      const failing = fakeShopifyClient(async () => { throw new ShopifyApiError("Shopify rejected the cancellation"); });
       const first = await new OrdersService(tx, () => failing).cancelOrder(as(rep, Role.SALESPERSON), order.id, {});
       assert.deepEqual([first.order.status, first.shopify.status], ["CANCELLED", "failed"]);
       assert.match(first.shopify.reason ?? "", /Shopify rejected the cancellation/);

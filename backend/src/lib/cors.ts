@@ -42,5 +42,7 @@ export function createCorsOptions(env: Env = process.env, log: (message: string,
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With", "Accept"],
+    // readable by the frontend: the correlation id to quote in a problem report, how long to wait, and what kind of failure it was
+    exposedHeaders: ["X-Request-Id", "Retry-After", "X-Error-Category"],
   };
 }

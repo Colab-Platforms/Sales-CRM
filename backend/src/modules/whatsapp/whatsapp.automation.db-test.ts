@@ -437,7 +437,7 @@ describe("provider and failure behaviour", () => {
       const outcome = await automation.dispatch({ type: "ORDER_CONFIRMED", leadId: lead.id, orderId: order.id, eventKey: orderAutomationEventKey("ORDER_CONFIRMED", order.id) });
 
       assert.equal(outcome.outcome, "failed");
-      assert.match((outcome as any).reason, /ECONNRESET/);
+      assert.equal((outcome as any).reason, "Unknown automation error", "the internal error text is logged, never stored for the user");
       const run = await tx.whatsAppAutomationRun.findFirst({ where: { orderId: order.id } });
       assert.equal(run?.status, "FAILED");
     });

@@ -11,6 +11,7 @@ import {
   validateToggleSourceStatusSchema,
   validateListSourceEventsQuerySchema,
 } from "./integrations.validators.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 const integrationsService = new IntegrationsService();
 
@@ -98,7 +99,7 @@ export const verifyProviderChallenge = (req: Request, res: Response): void => {
     const challenge = integrationsService.verifyMetaChallenge(req.query as Record<string, unknown>);
     res.status(STATUS_CODES.OK).send(challenge);
   } catch (error: any) {
-    res.status(error.statusCode ?? STATUS_CODES.SERVER_ERROR).send(error.message ?? "Verification failed");
+    res.status(error.statusCode ?? STATUS_CODES.SERVER_ERROR).send(userFacingReason(error, "Verification failed"));
   }
 };
 

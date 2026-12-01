@@ -1,5 +1,5 @@
-import { ReportAutomationView } from "@/components/report-automation/report-automation-view";
+import { ReportAutomationPage } from "@/components/report-automation/report-automation-page";
 
-export default function ReportAutomationPage() {
-  return <ReportAutomationView />;
+export default function Page() {
+  return <ReportAutomationPage />;
 }

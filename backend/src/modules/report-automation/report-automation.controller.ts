@@ -3,7 +3,9 @@ import { timingSafeEqual } from "node:crypto";
 import type { AuthRequest } from "@/middlewares/auth.js";
 import { sendResponse } from "@/utils/responseUtils.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
+import { logger } from "@/utils/logger.js";
 import ReportAutomationService from "./report-automation.service.js";
+import { runCustomerMessagesDue } from "./report-automation.customer-message.controller.js";
 import { validateCancelBody, validateConfigInput, validateEnabledBody, validateHistoryQuery, validateIdParam, validatePreviewQuery, validateRetryBody, validateTestSendBody, validateTrackingQuery } from "./report-automation.validators.js";
 
 import WhatsAppTemplateService from "../whatsapp/whatsapp.template.service.js";
@@ -173,7 +175,9 @@ export const cronTick = async (req: Request, res: Response): Promise<void> => {
   const wanted = Buffer.from(secret);
   if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return void sendResponse(res, false, null, "Unauthorized", STATUS_CODES.UNAUTHORIZED);
   try {
-    sendResponse(res, true, await service.runDue("cron"), "OK", STATUS_CODES.OK);
+    const result = await service.runDue("cron");
+    await runCustomerMessagesDue().catch((e) => logger.error("Customer message tick failed", e instanceof Error ? e.message : String(e))); // never fails the report tick
+    sendResponse(res, true, result, "OK", STATUS_CODES.OK);
   } catch (error: any) {
     fail(res, error);
   }

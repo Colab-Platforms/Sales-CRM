@@ -17,6 +17,7 @@ import { readSyncOrder, ShopifySyncReadError, type SyncShopifyOrder } from "../s
 import { addShippingLineToOrder } from "../shopify/shopify.orders.edit.js";
 import { canViewAllOrders, orderActionWhere } from "./orders.filters.js";
 import { withOrderEditClaim } from "./orders.claim.js";
+import { UserFacingError } from "../../utils/publicErrors.js";
 
 // REVIEW & CORRECT AMOUNT (order page). The CRM and the Shopify order disagree on what the customer owes. This compares every money field, explains the difference, and - for the ONE case it can safely repair - offers
 // the correction: the CRM charges a shipping amount that the Shopify order has no shipping line for (the COD shipping rule is a flat 49.00). Everything else (a discount, a tax, a line item or price difference)
@@ -91,7 +92,7 @@ export interface AmountApplyResponse {
 export type CourierLookup = (shopifyOrderName: string) => Promise<ShiprocketOrderLookup[]>;
 const defaultCourierLookup: CourierLookup = async (name) => {
   const config = loadShiprocketConfig(process.env);
-  if (!config) throw new Error("Shiprocket is not configured");
+  if (!config) throw new UserFacingError("Shiprocket is not configured");
   return new ShiprocketClient(config as never).findOrdersByChannelId(name);
 };
 

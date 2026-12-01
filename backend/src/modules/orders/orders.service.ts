@@ -25,7 +25,7 @@ import { readShiprocketSync } from "../shiprocket/shiprocket.sync-record.js";
 import { readShiprocketCancellation } from "../shiprocket/shiprocket.cancellation.js";
 import ShiprocketShipmentsService, { type ShiprocketCancelOutcome } from "../shiprocket/shiprocket.shipments.service.js";
 import { decideShopifySyncForNewOrder, shopifyPushBlocked, SHOPIFY_SYNC_OFF_REASON } from "../settings/shopify-sync.setting.js";
-import { addShopifyOrderTags, repairAndVerify, verifyShopifyOrder, cancelShopifyOrder, createShopifyOrder, findShopifyOrderBySourceIdentifier, isShopifyRejection, ShopifyOrderCancelError, ShopifyOrderCreateError, type ShopifyOrderCreateInput } from "../shopify/shopify.orders.write.js";
+import { addShopifyOrderTags, repairAndVerify, verifyShopifyOrder, cancelShopifyOrder, createShopifyOrder, findShopifyOrderBySourceIdentifier, isShopifyRejection, ShopifyOrderCreateError, type ShopifyOrderCreateInput } from "../shopify/shopify.orders.write.js";
 import { computePercentDiscount } from "./orders.discount.js";
 import { ABANDONMENT_WORK_ROLES, abandonmentLeadScope } from "../abandonment/abandonment.filters.js";
 import { UUID_PATTERN } from "../integrations/integrations.common.js";
@@ -83,6 +83,7 @@ import {
   type ShopifyPushResult,
   type StatusHistoryEntry,
 } from "./orders.types.js";
+import { publicMessage, userFacingReason } from "../../utils/publicErrors.js";
 
 // Distinct "CRM-" prefix so a manually-entered order's number is never confused with a Shopify one
 // ("SHP-<name>") at a glance, in the UI or in a support conversation - same generator shape as
@@ -660,7 +661,7 @@ class OrdersService {
       const reference = (await this.db.payment.findUnique({ where: { id: out.payment.id }, select: { transactionReference: true } }))?.transactionReference ?? null;
       return { shopify, manualPayment: { verification: "MANUAL_EXTERNAL", paymentId: out.payment.id, amount: out.payment.amount, reference, confirmedAt: out.payment.paidAt, shopifyPayment: out.shopify.paymentSync, ...(out.shopify.reason ? { shopifyReason: out.shopify.reason } : {}) } };
     } catch (error) {
-      return { shopify: { status: "failed", reason: error instanceof Error ? error.message : "The payment could not be recorded" }, manualPayment: undefined };
+      return { shopify: { status: "failed", reason: userFacingReason(error, "The payment could not be recorded") }, manualPayment: undefined };
     }
   }
 
@@ -820,7 +821,7 @@ class OrdersService {
         const link = await this.getCashfree().createPaymentLink(user, orderId);
         paymentLink = { status: link.reused ? "reused" : "created", paymentId: link.paymentId, paymentUrl: link.paymentUrl, expiresAt: link.expiresAt };
       } catch (error) {
-        paymentLink = { status: "failed", reason: error instanceof Error ? error.message : "Could not create a Cashfree payment link" };
+        paymentLink = { status: "failed", reason: userFacingReason(error, "Could not create a Cashfree payment link") };
       }
     }
     const result = { shopify, paymentLink, whatsapp: { sent: false, via: null, provider: null, reason: "Completed on a retry: the original request was interrupted, so notifications were not repeated." } } as CreateManualOrderResult;
@@ -1029,7 +1030,7 @@ class OrdersService {
         throw error;
       }
     }
-    if (!createdOrderId) throw new ApiError("Failed to generate a unique order number", STATUS_CODES.SERVER_ERROR);
+    if (!createdOrderId) throw new ApiError(publicMessage("Failed to generate a unique order number"), STATUS_CODES.SERVER_ERROR);
 
     // Best-effort, immediately after: the CRM order is already durably committed above regardless of
     // what happens here. A Shopify failure is reported, never hidden, and never rolls back or
@@ -1073,7 +1074,7 @@ class OrdersService {
           if (whatsappSend && !whatsapp.sent && whatsapp.reason && !whatsapp.reason.startsWith("Payment link not sent")) whatsapp = { ...whatsapp, reason: `Payment link not sent — ${whatsapp.reason}` };
         }
       } catch (error) {
-        paymentLink = { status: "failed", reason: error instanceof ApiError ? error.message : error instanceof Error ? error.message : "Could not create a Cashfree payment link" };
+        paymentLink = { status: "failed", reason: userFacingReason(error, "Could not create a Cashfree payment link") };
         whatsapp = { sent: false, via: null, provider: null, reason: "Payment link unavailable - no link was created, so nothing was sent." };
       }
     } else if (isCod) {
@@ -1167,7 +1168,7 @@ class OrdersService {
     try {
       return await syncCreatorTag(this.db as never, orderId, { getShopifyClient: this.getShopifyClient });
     } catch (error) {
-      return { status: "failed", reason: error instanceof Error ? error.message : "Shopify creator tag sync failed" };
+      return { status: "failed", reason: userFacingReason(error, "Shopify creator tag sync failed") };
     }
   }
 
@@ -1177,7 +1178,7 @@ class OrdersService {
     try {
       return await syncConfirmationTag(this.db as never, orderId, { getShopifyClient: this.getShopifyClient });
     } catch (error) {
-      return { status: "failed", reason: error instanceof Error ? error.message : "Shopify tag sync failed" };
+      return { status: "failed", reason: userFacingReason(error, "Shopify tag sync failed") };
     }
   }
 
@@ -1189,14 +1190,14 @@ class OrdersService {
     try {
       confirmation = await syncConfirmationTag(this.db as never, orderId, { getShopifyClient: this.getShopifyClient, force: true });
     } catch (error) {
-      confirmation = { status: "failed", reason: error instanceof Error ? error.message : "Shopify tag sync failed" };
+      confirmation = { status: "failed", reason: userFacingReason(error, "Shopify tag sync failed") };
     }
     // The same retry also re-syncs the creator tag (add-only, only if it is missing on Shopify), so one safe button repairs both tags.
     let creatorResult: CreatorTagSyncResult;
     try {
       creatorResult = await syncCreatorTag(this.db as never, orderId, { getShopifyClient: this.getShopifyClient, force: true });
     } catch (error) {
-      creatorResult = { status: "failed", reason: error instanceof Error ? error.message : "Shopify creator tag sync failed" };
+      creatorResult = { status: "failed", reason: userFacingReason(error, "Shopify creator tag sync failed") };
     }
     const failed = confirmation.status === "failed" || creatorResult.status === "failed";
     return { ...confirmation, ...(failed ? { status: "failed" as const, reason: confirmation.reason ?? creatorResult.reason } : {}), creator: creatorResult };
@@ -1563,7 +1564,7 @@ class OrdersService {
             await cancelShopifyOrder(client, order.externalId);
             shopify = { status: "cancelled" };
           } catch (error) {
-            const reason = error instanceof ShopifyConfigError || error instanceof ShopifyOrderCancelError || error instanceof Error ? error.message : "Could not cancel the Shopify order";
+            const reason = userFacingReason(error, "Could not cancel the Shopify order");
             shopify = { status: "failed", reason };
           }
         }
@@ -1577,7 +1578,7 @@ class OrdersService {
           try {
             await this.getCashfree().cancelPaymentLink(user, link.id);
           } catch (error) {
-            failures.push(error instanceof Error ? error.message : "Could not cancel the Cashfree payment link");
+            failures.push(userFacingReason(error, "Could not cancel the Cashfree payment link"));
           }
         }
         if (failures.length === 0) {

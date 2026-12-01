@@ -17,6 +17,7 @@ import { recomputeRunStatus } from "./report-automation.run.js";
 import { selectedTemplateStatus, summaryTemplateStatus } from "./report-automation.summary-template.js";
 import { derivePhase, formatsOf, PHASE_LABEL, upcomingOccurrences, type RunPhase } from "./report-automation.schedule.js";
 import type { ConfigInput } from "./report-automation.validators.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // WHATSAPP REPORT AUTOMATION. Admin and Manager only (checked here as well as on the routes). One automation per user: its owner's scope decides whose numbers are in the report; it can have several
 // recipients, and each recipient has its OWN delivery result for every run.
@@ -673,8 +674,8 @@ class ReportAutomationService {
       try {
         if (await this.processScheduled(automation)) started++;
       } catch (error) {
-        lastError = (error instanceof Error ? error.message : String(error)).slice(0, 300);
-        logger.error(`Report automation ${automation.id} tick failed`, lastError);
+        lastError = userFacingReason(error, "The scheduled report check failed (details are in the server log)").slice(0, 300);
+        logger.error(`Report automation ${automation.id} tick failed`, (error instanceof Error ? error.message : String(error)).slice(0, 300));
       }
     }
     try {

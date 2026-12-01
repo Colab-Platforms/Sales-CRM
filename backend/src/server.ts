@@ -6,7 +6,11 @@ import routes from "./routes.js";
 import { createCorsOptions } from "./lib/cors.js";
 import { errorHandler } from "./middlewares/errorHandler.js";
 import { requestId } from "./middlewares/requestId.js";
+import { createRequestLog } from "./middlewares/requestLog.js";
+import { configureServerTimeouts } from "./lib/httpServer.js";
+import { startProcessDiagnostics } from "./lib/processDiagnostics.js";
 import { notFoundHandler } from "./middlewares/notFoundHandler.js";
+import { trackErrorOrigin } from "./utils/errorOrigin.js";
 import sanitizeMiddleware from "./middlewares/sanitize.js";
 import shopifyWebhookRoutes, { startShopifyCancelSync, startShopifyCatchUp, startShopifyWebhookWorker } from "./modules/shopify/shopify.webhook.routes.js";
 import whatsappWebhookRoutes, { startWhatsAppWebhookWorker } from "./modules/whatsapp/whatsapp.webhook.routes.js";
@@ -41,6 +45,9 @@ app.use(cors(createCorsOptions()));
 app.use(helmet());
 app.use(compression());
 app.use(requestId);
+// A safe line for every failed, slow or abandoned request (no query, ids, headers or bodies) - see middlewares/requestLog.ts.
+const requestLog = createRequestLog();
+app.use(requestLog);
 // Shopify signs the exact bytes it sends, so this route reads the raw body. It must stay ahead of the JSON parser
 // and the sanitizer, which would otherwise change what the signature is checked against.
 app.use("/api/webhooks/shopify", express.raw({ type: "*/*", limit: "5mb" }), shopifyWebhookRoutes);
@@ -77,6 +84,8 @@ app.use(
   }),
 );
 app.use(sanitizeMiddleware);
+// Remembers which errors of a request came from the database, so only those are ever reported as a database problem (utils/errorOrigin.ts). After the body parsers, before the routes.
+app.use(trackErrorOrigin);
 
 // Public legal pages required for Meta App publishing (HTML, no auth).
 app.use(legalRoutes);
@@ -119,6 +128,11 @@ const server = app.listen(PORT, () => {
   startRecordingExportWorker().catch((error) => console.error("[recording-export] failed to start worker:", error)); // background ZIP exports of call recordings (pg-boss)
   startRecordingExportMaintenance(); // deletes expired exports, re-queues ones whose worker disappeared
 });
+
+// Must stay above the proxy's idle time, or the proxy can reuse a connection Node is closing and answer 502 (see lib/httpServer.ts).
+configureServerTimeouts(server);
+// Restarts, crashes, a frozen event loop and high memory become visible in the host's log.
+startProcessDiagnostics({ activeRequests: () => requestLog.activeCount() });
 
 // Redeploys send SIGTERM: stop taking connections and give in-flight WhatsApp work (e.g. a report released by a reply) up to 10 s to finish, then exit.
 installGracefulShutdown({ server, drain: async () => { await drainWhatsAppBackgroundWork(); await releaseRunningExports(); }, timeoutMs: 10_000 }); // exports running here go back to the queue at once

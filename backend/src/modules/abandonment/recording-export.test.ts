@@ -180,7 +180,7 @@ test("a crash mid-export resumes from the last checkpoint and never downloads a 
   // A storage problem is the server's, not the job's: the job goes back to the queue with its progress, it is NOT marked failed.
   assert.equal(await runExport({ repo, store, fetchFile: first.fetchFile }, "job-1", { concurrency: 3, checkpointEvery: 20, sleep: async () => undefined }), "retry");
   assert.equal(repo.status, "QUEUED");
-  assert.match(repo.releaseMessage ?? "", /storage unavailable/);
+  assert.equal(repo.releaseMessage, "The export failed."); // the internal error text is logged, never stored for the user
   const savedBefore = repo.rows.filter((r) => r.status === "DONE").length;
   assert.ok(savedBefore > 0 && savedBefore < count);
 
@@ -478,7 +478,7 @@ test("a database outage that outlasts the retries re-queues the job (progress ke
   assert.equal(await runExport({ repo, store, fetchFile: makeFetcher().fetchFile }, "job-1", opts), "retry");
   assert.equal(await runExport({ repo, store, fetchFile: makeFetcher().fetchFile }, "job-1", opts), "failed");
   assert.equal(repo.status, "FAILED");
-  assert.match(repo.finished?.errorMessage ?? "", /database unavailable/);
+  assert.equal(repo.finished?.errorMessage, "The export failed."); // the internal error text is logged, never stored for the user
   // the database comes back, the user retries: a fresh attempt budget, the job completes
   down = false;
   repo.attempts = 0;

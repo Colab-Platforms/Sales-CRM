@@ -235,6 +235,27 @@ describe("MetaCloudApiProvider", () => {
     assert.equal(result.providerMessageId, "wamid.RETRY");
   });
 
+  it("noRetry makes exactly ONE attempt (a retry of an accepted send would deliver the message twice) and flags a timeout / 5xx as ambiguous, a 4xx as a definite refusal", async () => {
+    const send = (fetchImpl: typeof fetch, noRetry: boolean) => new MetaCloudApiProvider(credentials(), { fetchImpl }).sendTemplateMessage({ to: "+91", templateName: "t", params: [], noRetry });
+    let calls = 0;
+    const overloaded = (async () => { calls += 1; return jsonResponse(503, { error: "overloaded" }); }) as typeof fetch;
+    await assert.rejects(() => send(overloaded, true), (e: unknown) => e instanceof WhatsAppSendError && e.ambiguous === true);
+    assert.equal(calls, 1, "no automatic second request");
+    calls = 0;
+    const timeout = (async () => { calls += 1; throw new Error("The operation was aborted due to timeout"); }) as unknown as typeof fetch;
+    await assert.rejects(() => send(timeout, true), (e: unknown) => e instanceof WhatsAppSendError && e.ambiguous === true && /Could not reach/.test(e.message));
+    assert.equal(calls, 1);
+    calls = 0;
+    const refused = (async () => { calls += 1; return jsonResponse(400, { error: { message: "bad recipient" } }); }) as typeof fetch;
+    await assert.rejects(() => send(refused, true), (e: unknown) => e instanceof WhatsAppSendError && e.ambiguous === false);
+    assert.equal(calls, 1);
+    // the default (other callers) is unchanged: one retry
+    calls = 0;
+    const flaky = (async () => { calls += 1; return calls === 1 ? jsonResponse(503, { error: "x" }) : jsonResponse(200, { messages: [{ id: "wamid.OK" }] }); }) as typeof fetch;
+    assert.equal((await send(flaky, false)).providerMessageId, "wamid.OK");
+    assert.equal(calls, 2);
+  });
+
   it("never includes the access token in a thrown error's message", async () => {
     const fetchImpl = (async () => jsonResponse(401, { error: "invalid token" })) as typeof fetch;
     const provider = new MetaCloudApiProvider(credentials(), { fetchImpl });

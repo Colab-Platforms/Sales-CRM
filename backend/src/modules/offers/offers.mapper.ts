@@ -1,5 +1,6 @@
 import { asRecord, asString } from "../integrations/integrations.common.js";
 import type { ActiveOffer, Offer } from "./offers.types.js";
+import { UserFacingError } from "../../utils/publicErrors.js";
 
 export const EXPIRING_SOON_MS = 48 * 60 * 60 * 1000;
 
@@ -31,7 +32,7 @@ export function extractRules(body: unknown): unknown[] {
   for (const holder of [b, asRecord(data)]) {
     for (const key of ["discounts", "items", "results", "list"]) if (Array.isArray(holder[key])) return holder[key] as unknown[];
   }
-  throw new Error("Fastrr returned the discount list in an unexpected shape");
+  throw new UserFacingError("Fastrr returned the discount list in an unexpected shape");
 }
 
 /** One fastrr_rule -> Offer. Only fields present in the rule are filled. */
