@@ -1,0 +1,3 @@
+# Prisma records a SHA-256 of each migration.sql exactly as it is on disk. A checkout that converts line endings (core.autocrlf=true on Windows)
+# changes that checksum, so these files are always checked out with LF.
+backend/prisma/migrations/**/migration.sql text eol=lf

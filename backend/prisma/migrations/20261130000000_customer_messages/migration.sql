@@ -1,10 +1,8 @@
 -- Customer Message: manual WhatsApp template sends from the Report Automation page.
 -- ADDITIVE ONLY: 2 enums and 3 new tables; no existing table, column, index, constraint or row is altered, so it is safe on a database that already holds CRM data and cannot affect the daily report or any WhatsApp table.
--- RECOVERY (documentation only - none of this is executed by Prisma; Prisma migrations are forward-only):
---   * To back out the feature: deploy the previous application build. The tables are used only by the new code and may simply stay (they are empty-safe and unreferenced by older code).
---   * To remove the tables later: ship a NEW migration that drops, in this order (child first), customer_message_status_events, customer_message_recipients, customer_message_batches, then the types
---     customer_message_status and customer_message_batch_status. Take a pg_dump of those three tables first if the sent-message history matters. Do not edit _prisma_migrations by hand.
---   * If this migration ever fails part-way on a database, drop any customer_message_* objects it created, then run: prisma migrate resolve --rolled-back 20261130000000_customer_messages, and deploy again.
+-- ROLLBACK (only if ever needed; it deletes the Customer Message history and nothing else):
+--   DROP TABLE "customer_message_status_events"; DROP TABLE "customer_message_recipients"; DROP TABLE "customer_message_batches";
+--   DROP TYPE "customer_message_status"; DROP TYPE "customer_message_batch_status"; DELETE FROM "_prisma_migrations" WHERE migration_name = '20261130000000_customer_messages';
 CREATE TYPE "customer_message_batch_status" AS ENUM ('SCHEDULED', 'PROCESSING', 'COMPLETED', 'CANCELLED');
 CREATE TYPE "customer_message_status" AS ENUM ('SCHEDULED', 'QUEUED', 'SENDING', 'SENT', 'DELIVERED', 'READ', 'FAILED', 'UNCERTAIN', 'CANCELLED');
 
