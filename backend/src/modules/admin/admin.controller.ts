@@ -359,3 +359,38 @@ export const removeSalespersonFromGroup = async (req: AuthRequest, res: Response
     sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
   }
 };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const deleteUsers = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const ids = (req.body as { ids?: unknown })?.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100 || !ids.every((i) => typeof i === "string" && UUID.test(i))) {
+      sendResponse(res, false, null, "Select between 1 and 100 users to delete.", STATUS_CODES.BAD_REQUEST);
+      return;
+    }
+    const result = await adminService.deleteUsers(req.user!.id, ids as string[]);
+    const message = result.refused.length === 0 ? `${result.deleted.length} user(s) deleted.` : `${result.deleted.length} deleted, ${result.refused.length} not deleted.`;
+    sendResponse(res, true, result, message, STATUS_CODES.OK);
+  } catch (error: any) {
+    sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
+  }
+};
+
+export const deleteUser = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const id = req.params.id as string;
+    if (!UUID.test(id)) {
+      sendResponse(res, false, null, "Invalid user id.", STATUS_CODES.BAD_REQUEST);
+      return;
+    }
+    const result = await adminService.deleteUsers(req.user!.id, [id]);
+    if (result.refused.length > 0) {
+      sendResponse(res, false, result, result.refused[0]!.reason, result.refused[0]!.reason === "User not found" ? STATUS_CODES.NOT_FOUND : STATUS_CODES.CONFLICT);
+      return;
+    }
+    sendResponse(res, true, result, "User deleted.", STATUS_CODES.OK);
+  } catch (error: any) {
+    sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
+  }
+};

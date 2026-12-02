@@ -20,6 +20,7 @@ import type {
   UpdateGroupPayload,
   AddSalespersonPayload,
   AddExistingMemberPayload,
+  DeleteUsersResult,
 } from "../types/admin.types";
 
 export const adminApi = {
@@ -35,6 +36,12 @@ export const adminApi = {
 
   async updateManager(id: string, payload: UpdateManagerPayload): Promise<ManagerUser> {
     const res = await apiClient.patch<ApiEnvelope<ManagerUser>>(`/admin/managers/${id}`, payload);
+    return res.data.data;
+  },
+
+  /** Admin soft delete of one or many users of any role (max 100). Returns who was deleted and who was refused, with a reason each. */
+  async deleteUsers(ids: string[]): Promise<DeleteUsersResult> {
+    const res = await apiClient.post<ApiEnvelope<DeleteUsersResult>>("/admin/users/bulk-delete", { ids });
     return res.data.data;
   },
 
