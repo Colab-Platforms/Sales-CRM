@@ -22,6 +22,8 @@ export interface SendTemplateMessageMedia {
 export interface SendTemplateMessageInput {
   /** Destination WhatsApp number, already normalized (E.164-ish, e.g. "+919876543210"). */
   to: string;
+  /** true = make exactly one attempt (Meta provider): no automatic retry after a timeout / 429 / 5xx, because a retry of a send Meta already accepted would deliver the message twice. */
+  noRetry?: boolean;
   templateName: string;
   /** Positional template variables, in the order the approved template defines them. AiSensy/Gupshup
    *  address parameters this way ({{1}}, {{2}}, ...). */
@@ -59,6 +61,8 @@ export class WhatsAppSendError extends Error {
   constructor(
     message: string,
     readonly raw?: unknown,
+    /** true = WhatsApp may have ACCEPTED the message even though this call failed (a timeout, a dropped connection, an HTTP 5xx): a caller that must never double-send treats it as "unknown", not "refused". */
+    readonly ambiguous: boolean = false,
   ) {
     super(message);
     this.name = "WhatsAppSendError";
@@ -120,6 +124,8 @@ export interface NormalizedTemplate {
   /** Why the provider rejected it, when it reports one (Meta's `rejected_reason` on REJECTED templates) - null
    *  otherwise, including when the provider gives no such field at all. */
   rejectedReason?: string | null;
+  /** The template's complete component list (header, body, footer, buttons ...) as the provider reports it. Only Meta supplies it. */
+  structure?: import("./whatsapp.template.structure.js").ProviderTemplateStructure | null;
 }
 
 /**

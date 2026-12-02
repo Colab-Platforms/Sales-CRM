@@ -1,28 +1,19 @@
 import { QueryClient, isServer } from "@tanstack/react-query";
-import axios from "axios";
+import { readRetry, readRetryDelay } from "@/lib/api-errors";
 
 const STALE_TIME_MS = 5 * 60 * 1000; // 5 minutes
-
-/**
- * A request that got no answer at all (the server restarting, a Wi-Fi drop, the laptop waking up) is retried for about half a minute with a growing pause,
- * so the page fills in by itself once the server is back instead of showing a red error. Real server answers (4xx / 5xx) keep the library default of 3 tries.
- */
-const NO_ANSWER_RETRIES = 8;
-const noAnswer = (error: unknown) => axios.isAxiosError(error) && !error.response;
-export function shouldRetry(failureCount: number, error: unknown): boolean {
-  return noAnswer(error) ? failureCount < NO_ANSWER_RETRIES : failureCount < 3;
-}
-export const retryDelay = (attempt: number) => Math.min(1000 * 2 ** attempt, 5000);
 
 function makeQueryClient() {
   return new QueryClient({
     defaultOptions: {
       queries: {
         staleTime: STALE_TIME_MS,
-        retry: shouldRetry,
-        retryDelay,
-        refetchOnReconnect: "always",
+        // Only a READ that got no usable answer is asked again, twice, with a growing delay. A refused, missing or broken request is not.
+        retry: readRetry,
+        retryDelay: readRetryDelay,
       },
+      // A write (a WhatsApp send, a payment, a new lead ...) is never repeated automatically: it may already have happened.
+      mutations: { retry: false },
     },
   });
 }

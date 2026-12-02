@@ -11,7 +11,8 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { useAuthStore } from "@/stores/auth-store";
 import { DemoBanner } from "@/components/demo/demo-bar";
 import { DemoUnavailable } from "@/components/demo/demo-unavailable";
-import { isDemoPathAvailable, isDemoUser, type DemoRole } from "@/lib/demo";
+import { isDemoPathAvailable, isDemoUser } from "@/lib/demo";
+import { NAV_BY_ROLE } from "@/components/app-sidebar";
 import { isPathBlocked } from "@/lib/module-access";
 
 function DashboardShell({ children }: { children: ReactNode }) {
@@ -44,7 +45,7 @@ function DashboardShell({ children }: { children: ReactNode }) {
         {/* Global: starts the salesperson's shift and holds their presence stream open on any page. */}
         {demo ? null : <AttendanceProvider />}
         <div className="mx-auto flex w-full max-w-[1600px] min-w-0 flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
-          {demo && !isDemoPathAvailable(pathname, user.role as DemoRole) ? <DemoUnavailable /> : children}
+          {demo && !isDemoPathAvailable(pathname, NAV_BY_ROLE[user.role].flatMap((s) => s.items.flatMap((i) => [i.href, ...(i.children?.map((c) => c.href) ?? [])]).filter((h): h is string => Boolean(h)))) ? <DemoUnavailable /> : children}
         </div>
       </SidebarInset>
     </SidebarProvider>

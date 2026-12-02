@@ -5,6 +5,18 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { DEMO_ROLES, type DemoRole, type DemoUser, type DemoWorld } from "./demo.data.js";
 import { DEMO_SESSION_TTL_MS, accessCodeMatches, isDemoEnabled, personaFor, sessionFor, signDemoToken, startSession, verifyDemoToken, type DemoClaims, type DemoSessionState } from "./demo.session.js";
 import * as views from "./demo.views.js";
+import { registerAdmin } from "./demo.admin.js";
+import { refundInfo, registerMoney } from "./demo.money.js";
+import { registerLeads } from "./demo.leads.js";
+import { registerDashboards } from "./demo.dashboards.js";
+import { registerOrders } from "./demo.orders.js";
+import { registerImport } from "./demo.import.js";
+import { registerAttendance } from "./demo.attendance.js";
+import { registerAbandon } from "./demo.abandon.js";
+import { registerPerf } from "./demo.perf.js";
+import { registerWhatsApp } from "./demo.whatsapp.js";
+import { registerReports } from "./demo.reports.js";
+import { downloadByKey } from "./demo.recording-exports.js";
 
 interface DemoRequest extends Request {
   demo?: { claims: DemoClaims; session: DemoSessionState; viewer: views.Viewer };
@@ -50,6 +62,9 @@ export function createDemoRouter(env: Record<string, string | undefined> = proce
     ok(res, tokenFor(session.world, session.sid, "ADMIN"), "Demo session started");
   });
 
+  // A browser download carries no Authorization header: this one route is opened by the short-lived random key a signed-in demo session asked for.
+  router.get("/abandonments/recordings/exports/:exportId/file", downloadByKey);
+
   router.use(requireDemo);
 
   // Demo-only role switch: issues a new DEMO token for the same demo session. It changes no real user, role, permission or claim anywhere.
@@ -60,31 +75,26 @@ export function createDemoRouter(env: Record<string, string | undefined> = proce
   });
   router.post("/auth/logout", (_req, res) => ok(res, null, "Demo session ended"));
 
-  // Writes are refused unless listed here; the listed ones change only this session's own copy of the demo data.
-  router.patch("/lead/leads/:id", (req: DemoRequest, res) => {
-    const { session, viewer } = req.demo!;
-    const lead = views.findLead(session.world, viewer, String(req.params.id));
-    if (!lead) return void fail(res, 404, "Lead not found");
-    const body = (req.body ?? {}) as { workingStatus?: string; priority?: string; note?: string };
-    if (typeof body.workingStatus === "string" && (views.WORKING_STATUS_SET as Set<string>).has(body.workingStatus)) lead.workingStatus = body.workingStatus as typeof lead.workingStatus;
-    if (body.priority === "LOW" || body.priority === "MEDIUM" || body.priority === "HIGH") lead.priority = body.priority;
-    lead.updatedAt = Date.now();
-    ok(res, views.mapLead(session.world, lead));
-  });
-  router.patch("/tasks/:id/complete", (req: DemoRequest, res) => {
-    const { session, viewer } = req.demo!;
-    const visible = new Set(views.leadsFor(session.world, viewer).map((l) => l.id));
-    const task = session.world.tasks.find((t) => t.id === req.params.id && visible.has(t.leadId));
-    if (!task) return void fail(res, 404, "Task not found");
-    task.done = true;
-    ok(res, { id: task.id });
-  });
-  router.use((req, res, next) => (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS" ? next() : fail(res, 403, BLOCKED)));
-
   const w = (req: DemoRequest) => req.demo!.session.world;
   const v = (req: DemoRequest) => req.demo!.viewer;
   const requireRoles = (...roles: DemoRole[]) => (req: DemoRequest, res: Response, next: NextFunction) => (roles.includes(req.demo!.viewer.role) ? next() : fail(res, 403, "Forbidden"));
   const adminOrManager = requireRoles("ADMIN", "MANAGER");
+
+  // Module workflows (staff, teams, recruitment, tickets, coupons, segments, sources, virtual numbers): read AND write the session's own data, with the real role gates.
+  registerAdmin(router, { w: w as never, v: v as never, ok, fail, roles: requireRoles as never });
+  registerMoney(router, { w: w as never, v: v as never, ok, fail, roles: requireRoles as never });
+  registerLeads(router, { w: w as never, v: v as never, ok, fail, roles: requireRoles as never });
+  registerDashboards(router, { w: w as never, v: v as never, ok, fail, roles: requireRoles as never });
+  registerOrders(router, { w: w as never, v: v as never, ok, fail, roles: requireRoles as never });
+  registerImport(router, { w: w as never, v: v as never, ok, fail, roles: requireRoles as never });
+  registerAttendance(router, { w: w as never, v: v as never, ok, fail, roles: requireRoles as never });
+  registerAbandon(router, { w: w as never, v: v as never, ok, fail, roles: requireRoles as never });
+  registerPerf(router, { w: w as never, v: v as never, ok, fail, roles: requireRoles as never });
+  registerWhatsApp(router, { w: w as never, v: v as never, ok, fail, roles: requireRoles as never });
+  registerReports(router, { w: w as never, v: v as never, ok, fail, roles: requireRoles as never });
+
+  // Writes are refused unless listed here or handled by a module above; the listed ones change only this session's own copy of the demo data.
+  router.use((req, res, next) => (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS" ? next() : fail(res, 403, BLOCKED)));
 
   router.get("/auth/me", (req: DemoRequest, res) => ok(res, userPayload(v(req).user, v(req).role)));
   router.get("/auth/profile", (req: DemoRequest, res) => ok(res, views.profile(w(req), v(req))));
@@ -110,22 +120,8 @@ export function createDemoRouter(env: Record<string, string | undefined> = proce
     return lead ? ok(res, views.leadTimeline(w(req), lead, req.query)) : fail(res, 404, "Lead not found");
   });
   router.get("/abandonments/by-lead/:id", (_req, res) => ok(res, null));
-  router.get("/calling/virtual-numbers", (_req, res) => ok(res, []));
   router.get("/calling/call-outcomes", (_req, res) => ok(res, views.callOutcomes()));
   router.get("/tasks/follow-ups", (req: DemoRequest, res) => ok(res, views.followUps(w(req), v(req))));
-  router.get("/segments", (_req, res) => ok(res, []));
-  router.get("/integrations/sources", (req: DemoRequest, res) => ok(res, views.sourcesList(w(req))));
-
-  // people
-  router.get("/admin/managers", requireRoles("ADMIN"), (req: DemoRequest, res) => ok(res, views.peopleLists(w(req), v(req)).managers));
-  router.get("/admin/salespersons", requireRoles("ADMIN"), (req: DemoRequest, res) => ok(res, views.peopleLists(w(req), v(req)).salespersons));
-  router.get("/admin/admins", requireRoles("ADMIN"), (req: DemoRequest, res) => ok(res, views.peopleLists(w(req), v(req)).admins));
-  router.get("/admin/recruiters", requireRoles("ADMIN"), (_req, res) => ok(res, []));
-  router.get("/admin/hr", requireRoles("ADMIN"), (_req, res) => ok(res, []));
-  router.get("/admin/groups", requireRoles("ADMIN"), (req: DemoRequest, res) => ok(res, views.groupsFor(w(req), v(req))));
-  router.get("/manager/groups", adminOrManager, (req: DemoRequest, res) => ok(res, views.groupsFor(w(req), v(req))));
-  router.get("/manager/salespersons/mine", adminOrManager, (req: DemoRequest, res) => ok(res, views.peopleLists(w(req), v(req)).mine));
-
   // analytics (Manager dashboard, Reports)
   router.get("/manager/analytics", adminOrManager, (req: DemoRequest, res) => ok(res, views.analytics(w(req), v(req), req.query)));
   router.get("/manager/analytics/salespersons/:id", adminOrManager, (req: DemoRequest, res) => {
@@ -144,14 +140,16 @@ export function createDemoRouter(env: Record<string, string | undefined> = proce
   });
   router.get("/orders/:id", (req: DemoRequest, res) => {
     const o = views.orderDetail(w(req), v(req), String(req.params.id));
-    return o ? ok(res, o) : fail(res, 404, "Order not found");
+    const raw = w(req).orders.find((x) => x.id === String(req.params.id));
+    return o && raw ? ok(res, { ...o, refunds: refundInfo(w(req), raw) }) : fail(res, 404, "Order not found");
   });
 
   // order-page side panels: nothing to show in the demo (no payments, messages or audit trail are connected)
   const emptyPage = { items: [], pagination: { page: 1, pageSize: 20, totalItems: 0, totalPages: 1 } };
   router.get("/whatsapp/messages", (_req, res) => ok(res, emptyPage));
   router.get("/orders/:id/audit", (_req, res) => ok(res, emptyPage));
-  router.get("/integrations/status", (_req, res) => ok(res, { cashfree: { enabled: false, configured: false, environment: null, webhookRegistered: false }, shiprocket: { enabled: false, configured: false } }));
+  // the simulated integrations read as "ready" so their screens are usable; every action behind them is simulated (demo.money.ts)
+  router.get("/integrations/status", (_req, res) => ok(res, { cashfree: { enabled: true, configured: true, environment: "DEMO (simulated)", webhookRegistered: true }, shiprocket: { enabled: true, configured: true } }));
   router.get("/orders/:id/prepaid-upgrade", (req: DemoRequest, res) => ok(res, { orderId: String(req.params.id), eligible: false, shopifyReconciliation: "NOT_APPLICABLE", isCod: false, reason: "Not available in the demo.", orderAmount: "0.00", currency: "INR", offer: null, history: [] }));
 
   // products & marketing

@@ -80,15 +80,15 @@ const pay = (tx: Db, id: string) => tx.payment.findUniqueOrThrow({ where: { id }
 const reqRow = (tx: Db, id: string) => tx.refundRequest.findUniqueOrThrow({ where: { id } });
 
 describe("who and when", () => {
-  it("salesperson denied; the requester can not execute their own; an out-of-scope manager gets 'not found'; admin and an in-scope manager are allowed", async () => {
+  it("salesperson denied; the requester can not execute their own; any manager or admin may execute company-wide", async () => {
     await inRollback(async (tx, runner) => {
       const w = await world(tx);
       const r = await approved(runner, w, "100");
       const f = fake();
       await rejects(exec(runner, f).execute(w.sales, r.id), 403);
-      await rejects(exec(runner, f).execute(w.outsider, r.id), 404);
       assert.equal(f.creates.length, 0);
-      assert.equal((await exec(runner, f).execute(w.manager, r.id)).sentToProvider, true);
+      // executing is company-wide for a manager/admin (not limited to the requester's team): a manager outside the lead's group may execute it
+      assert.equal((await exec(runner, f).execute(w.outsider, r.id)).sentToProvider, true);
       const own = await new RefundsService(runner).createRequest(w.manager, w.orderId, { paymentId: w.paymentId, amount: "50", reason: "mine" });
       await new RefundsService(runner).approve(w.admin, own.id);
       await rejects(exec(runner, f).execute(w.manager, own.id), 403, /your own request/);

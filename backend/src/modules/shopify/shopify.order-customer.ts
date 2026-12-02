@@ -6,6 +6,7 @@ import { splitName } from "./shopify.order-mapping.js";
 import type { ShopifyClient } from "./shopify.client.js";
 import type { ShopifyOrderCustomer } from "./shopify.orders.write.js";
 import { createShopifyCustomer, fillShopifyCustomerName, type CustomerNames } from "./shopify.customers.write.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // Decides which Shopify customer a CRM order belongs to - the same verified-identity policy the lead's order history uses: a customer is the same person only on a phone that normalises to the lead's, or on the
 // lead's REAL e-mail (never a generated checkout one). Names and addresses alone never match. When two different customers match, nothing is guessed.
@@ -123,7 +124,7 @@ export async function materializeShopifyCustomer(client: Pick<ShopifyClient, "qu
         return { customer: null, note: "Shopify says a customer with this phone already exists but it could not be found yet, so none was attached (and none was duplicated); the order carries the phone and the recipient name on its address - associate it in Shopify if needed", wrote };
       }
       logger.warn(`Shopify customer create failed: ${error instanceof Error ? error.message.split(NL)[0] : "unknown error"}`);
-      return { customer: null, note: `the Shopify customer could not be created (${error instanceof Error ? error.message.split(NL)[0]!.slice(0, 160) : "error"}); the order carries the phone number and the recipient name on its address`, wrote };
+      return { customer: null, note: `the Shopify customer could not be created (${userFacingReason(error, "error").split(NL)[0]!.slice(0, 160)}); the order carries the phone number and the recipient name on its address`, wrote };
     }
   }
   if (ensure.fillName) {

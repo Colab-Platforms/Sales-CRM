@@ -1,6 +1,7 @@
 // End-to-end prepaid flow (createManualOrder -> real CashfreePaymentsService -> real provider-aware notify), with EVERY
 // external system faked: Cashfree API, Shopify client, Meta sender, template sender. Nothing leaves the process and no
 // credential is needed. Every test runs in ONE transaction that is always rolled back. Run with: npm run test:db
+import { WhatsAppSendError } from "../whatsapp/whatsapp.provider.js";
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -79,7 +80,7 @@ async function setup(tx: Db, runner: TxRunner, s: Setup, apiOver: Partial<Cashfr
   const cf = fakeCashfree(apiOver);
   const sentTexts: string[] = [];
   const templateSends: { templateId: string; orderId?: string }[] = [];
-  const meta = { async sendText(input: { body: string }) { if (s.metaThrows) throw new Error("Meta rejected the message (HTTP 400)"); sentTexts.push(input.body); return { providerMessageId: `wamid.${uid()}`, raw: {} }; } } as unknown as MetaCloudApiProvider;
+  const meta = { async sendText(input: { body: string }) { if (s.metaThrows) throw new WhatsAppSendError("Meta rejected the message (HTTP 400)"); sentTexts.push(input.body); return { providerMessageId: `wamid.${uid()}`, raw: {} }; } } as unknown as MetaCloudApiProvider;
   const freeText = new WhatsAppFreeTextService(tx, async () => meta, () => NOW);
   const messaging = { sendTemplate: async (_u: unknown, input: { templateId: string; orderId?: string }) => { templateSends.push(input); return { status: "SENT" } as never; } } as unknown as WhatsAppMessagingService;
   const cashfreeSvc = new CashfreePaymentsService(runner, { config: () => CONFIG, client: () => cf.api, now: () => NOW, notifyDeps: { freeText, messaging } });

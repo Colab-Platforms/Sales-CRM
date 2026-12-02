@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { useAuthStore } from "@/stores/auth-store";
+import { isDemoUser } from "@/lib/demo";
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:5000/api";
 
@@ -19,13 +20,15 @@ const MAX_BACKOFF_MS = 30_000;
  */
 export function useSseStream<T>(path: string, onEvent: (event: T) => void, enabled: boolean) {
   const token = useAuthStore((s) => s.token);
+  // A demo session has no live stream, and a raw fetch would bypass the /demo rewrite - so none is opened.
+  const demo = useAuthStore((s) => isDemoUser(s.user));
   const handlerRef = useRef(onEvent);
   useEffect(() => {
     handlerRef.current = onEvent;
   });
 
   useEffect(() => {
-    if (!enabled || !token) return;
+    if (!enabled || !token || demo) return;
 
     let stopped = false;
     let controller: AbortController | null = null;
@@ -94,5 +97,5 @@ export function useSseStream<T>(path: string, onEvent: (event: T) => void, enabl
       document.removeEventListener("visibilitychange", onVisible);
       controller?.abort();
     };
-  }, [path, enabled, token]);
+  }, [path, enabled, token, demo]);
 }

@@ -8,6 +8,7 @@
 // URL button with no example) are caught here and returned as `errors`, so a rejection is a clear 400 - never a
 // confusing Meta API error surfaced raw, and never a submission attempt Meta itself would definitely reject.
 import type { TemplateButton, TemplateComponents } from "./whatsapp.template.types.js";
+import { checkVariablePlacement, parameterNameProblems } from "./whatsapp.template.variables.js";
 
 export interface MetaTemplateSource {
   name: string;
@@ -60,6 +61,11 @@ export function buildMetaTemplatePayload(source: MetaTemplateSource): MetaPayloa
   if (staleExamples.length > 0) {
     errors.push(`These example values refer to variables no longer in the body: ${staleExamples.map((v) => `{{${v}}}`).join(", ")}.`);
   }
+
+  // Meta refuses a body that starts or ends with a variable, or has variables side by side - say so before anything is submitted.
+  for (const issue of checkVariablePlacement(source.body)) errors.push(issue.message);
+  // Meta accepts nothing longer than 20 characters as a parameter name when the template is later sent - refuse it here, naming the variable.
+  errors.push(...parameterNameProblems(source.variables));
 
   const components: Record<string, unknown>[] = [];
 

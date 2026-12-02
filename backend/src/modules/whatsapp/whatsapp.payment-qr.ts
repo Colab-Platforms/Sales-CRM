@@ -12,6 +12,8 @@ import { asRecord, safeMessage, type Db } from "../integrations/integrations.com
 import WhatsAppFreeTextService from "./whatsapp.freetext.service.js";
 import { tryRenderPaymentCardPng } from "./whatsapp.payment-qr.card.js";
 import { ActivitySource, ActivityType } from "../../../generated/prisma/enums.js";
+import { UserFacingError, userFacingReason } from "../../utils/publicErrors.js";
+import { logger } from "../../utils/logger.js";
 
 // A QR code for a PREPAID order's Cashfree payment link, sent to the customer on WhatsApp as an image NEXT TO the payment link message.
 //
@@ -95,7 +97,7 @@ export const paymentCardMerchantName = (env: NodeJS.ProcessEnv = process.env): s
  * so a drawing problem never blocks or changes the payment request.
  */
 export async function buildPaymentQrImage(payment: { paymentUrl: string | null; currency: string; amount: { toString(): string } }, orderNumber: string): Promise<Buffer> {
-  if (!isCashfreePaymentUrl(payment.paymentUrl)) throw new Error("This payment has no Cashfree payment link to turn into a QR code");
+  if (!isCashfreePaymentUrl(payment.paymentUrl)) throw new UserFacingError("This payment has no Cashfree payment link to turn into a QR code");
   const card = await tryRenderPaymentCardPng({ paymentUrl: payment.paymentUrl!, orderNumber, currency: payment.currency, amount: payment.amount.toString(), merchantName: paymentCardMerchantName() });
   return card ?? renderPaymentQrPng(payment.paymentUrl!);
 }
@@ -123,7 +125,8 @@ export async function chooseQrImage(deps: PaymentQrDeps, payment: { id: string; 
     try {
       return { png: (await ensureUpiQr(upi, payment.id)).png, kind: "UPI" };
     } catch (error) {
-      throw new Error(`The direct UPI QR could not be created: ${error instanceof Error ? error.message : String(error)} No website QR was sent in its place; the payment link message is unaffected.`);
+      logger.warn(`Direct UPI QR failed: ${error instanceof Error ? error.message.slice(0, 300) : String(error)}`);
+      throw new UserFacingError(`The direct UPI QR could not be created: ${userFacingReason(error, "Cashfree did not return a usable QR.")} No website QR was sent in its place; the payment link message is unaffected.`);
     }
   }
   // feature off (the default): the long-standing QR of the payment link, exactly as before

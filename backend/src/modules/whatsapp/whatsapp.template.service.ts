@@ -13,6 +13,7 @@ import type { NormalizedTemplate, WhatsAppProvider } from "./whatsapp.provider.j
 import { buildMetaTemplatePayload } from "./whatsapp.template.meta-payload.js";
 import { extractTemplateVariables } from "./whatsapp.template.variables.js";
 import type { CreateTemplateInput, DeleteTemplateResult, ListTemplatesQuery, SubmitTemplateResult, TemplateComponents, TemplateListResult, TemplateSummary, TemplateSyncSummary, UpdateTemplateInput } from "./whatsapp.template.types.js";
+import { readProviderStructure, sameStructure } from "./whatsapp.template.structure.js";
 
 const TEMPLATE_SELECT = {
   id: true,
@@ -425,10 +426,14 @@ class WhatsAppTemplateService {
     // asynchronously - a template is virtually always PENDING with no reason yet at submission time), recorded
     // under its own `submission` sub-key so header/footer/buttons/bodyExamples are still never touched.
     const existingComponents = (existing?.components as TemplateComponents | null) ?? null;
-    const components =
+    const rejection =
       t.rejectedReason !== undefined && t.rejectedReason !== null
-        ? ({ ...existingComponents, submission: { ...existingComponents?.submission, submittedAt: existingComponents?.submission?.submittedAt ?? syncedAt.toISOString(), rejectionReason: t.rejectedReason } } as unknown as Prisma.InputJsonValue)
-        : undefined;
+        ? { submission: { ...existingComponents?.submission, submittedAt: existingComponents?.submission?.submittedAt ?? syncedAt.toISOString(), rejectionReason: t.rejectedReason } }
+        : null;
+    // The provider's own full structure lives under its own key, so locally authored header/footer/buttons/examples are still never overwritten. It is what decides whether the template can be sent.
+    const structure = t.structure ? { providerStructure: t.structure } : null;
+    const structureChanged = Boolean(t.structure) && !sameStructure(readProviderStructure(existingComponents), t.structure ?? null);
+    const components = rejection || structure ? ({ ...existingComponents, ...rejection, ...structure } as unknown as Prisma.InputJsonValue) : undefined;
     const data = { name: t.name, category, language: t.language, body: t.body, variables, status, quality, externalId, lastSyncedAt: syncedAt, ...(components !== undefined ? { components } : {}) };
 
     if (!existing) {
@@ -436,7 +441,7 @@ class WhatsAppTemplateService {
       return "created";
     }
 
-    const changed = existing.name !== t.name || existing.category !== category || existing.language !== t.language || existing.body !== t.body || existing.status !== status || existing.quality !== quality || existing.externalId !== externalId || components !== undefined;
+    const changed = structureChanged || existing.name !== t.name || existing.category !== category || existing.language !== t.language || existing.body !== t.body || existing.status !== status || existing.quality !== quality || existing.externalId !== externalId || rejection !== null;
     await this.db.whatsAppTemplate.update({ where: { id: existing.id }, data });
     return changed ? "updated" : "unchanged";
   }

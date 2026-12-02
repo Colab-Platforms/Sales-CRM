@@ -17,6 +17,7 @@ import { runExcelExport } from "./recording-export.excel.js";
 import { CallRecordingsExcelSource, RECORDINGS_LAYOUT } from "./call-recordings.excel.js";
 import { CallRecordingsService, buildCallRecordingWhere, parseCallRecordingFilters, type CallRecordingFilters } from "./call-recordings.service.js";
 import { PrismaExcelSource, describeSelection, planZipItems, sanitizeExportFilters } from "./recording-export.sources.js";
+import { UserFacingError } from "../../utils/publicErrors.js";
 
 export type ExportKind = "ZIP" | "EXCEL";
 
@@ -163,7 +164,7 @@ export class PostgresBlobStore implements BlobStore {
     let length = 0;
     if (rem > 0) {
       const chunk = await db.recordingExportChunk.findUnique({ where: { jobId_seq: { jobId, seq } } });
-      if (!chunk || chunk.data.length < rem) throw new Error("Stored export data is incomplete. Start a new export.");
+      if (!chunk || chunk.data.length < rem) throw new UserFacingError("Stored export data is incomplete. Start a new export.");
       parts = [Buffer.from(chunk.data.subarray(0, rem))];
       length = rem;
     } else {

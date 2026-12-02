@@ -10,8 +10,9 @@ const { MODULE_KEYS, blockedModulesFor, moduleAccessGuard, moduleOfRequest } = a
 const ADITYA = { username: "aditya_awl", role: "MANAGER" };
 
 test("only Aditya's manager login is restricted - not other managers, admins or anyone else", () => {
-  assert.deepEqual(blockedModulesFor(ADITYA), [...MODULE_KEYS]);
-  assert.deepEqual(blockedModulesFor({ username: "ADITYA_AWL ", role: "MANAGER" }), [...MODULE_KEYS]); // case / whitespace do not matter
+  const restricted = MODULE_KEYS.filter((k) => k !== "report-automation");
+  assert.deepEqual(blockedModulesFor(ADITYA), restricted);
+  assert.deepEqual(blockedModulesFor({ username: "ADITYA_AWL ", role: "MANAGER" }), restricted); // case / whitespace do not matter
   assert.deepEqual(blockedModulesFor({ username: "meera", role: "MANAGER" }), []);
   assert.deepEqual(blockedModulesFor({ username: "aditya_awl", role: "ADMIN" }), []); // promoted / admin: never restricted
   assert.deepEqual(blockedModulesFor({ username: "aditya_awl", role: "SALESPERSON" }), []);
@@ -68,10 +69,10 @@ function run(token: string | null, method: string, path: string): { status: numb
 
 test("the API guard refuses Aditya on his blocked modules and nothing else", () => {
   const aditya = signToken({ sub: "u1", role: "MANAGER" as never, username: "aditya_awl" });
-  for (const [m, p] of [["GET", "/offers/active"], ["GET", "/audit"], ["GET", "/performance-matrix"], ["GET", "/orders/reconciliation"], ["GET", "/shipments"], ["GET", "/report-automation/config"], ["PUT", "/products/x/weight"]] as const) {
+  for (const [m, p] of [["GET", "/offers/active"], ["GET", "/audit"], ["GET", "/performance-matrix"], ["GET", "/orders/reconciliation"], ["GET", "/shipments"], ["PUT", "/products/x/weight"]] as const) {
     assert.equal(run(aditya, m, p).status, 403, `${m} ${p}`);
   }
-  for (const [m, p] of [["GET", "/products"], ["GET", "/orders"], ["GET", "/shipments/1/couriers"], ["GET", "/abandonments/call-recordings"], ["GET", "/orders/o1/audit"]] as const) {
+  for (const [m, p] of [["GET", "/report-automation/config"], ["POST", "/report-automation/test-send"], ["GET", "/report-automation/customer-messages"], ["GET", "/products"], ["GET", "/orders"], ["GET", "/shipments/1/couriers"], ["GET", "/abandonments/call-recordings"], ["GET", "/orders/o1/audit"]] as const) {
     assert.equal(run(aditya, m, p).status, null, `${m} ${p}`);
   }
 });

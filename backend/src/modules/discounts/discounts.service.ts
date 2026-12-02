@@ -8,6 +8,7 @@ import type { ActiveOffer, ActiveOffersResult } from "../offers/offers.types.js"
 import { loadDefaultDiscount } from "./discounts.config.js";
 import CouponsService, { evaluateCoupon } from "../coupons/coupons.service.js";
 import type { CustomerType } from "../../../generated/prisma/enums.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // Discounts for Create Order and Prepaid Upgrade. ONE place decides what discount an operation gets: the browser sends only a
 // custom type + value, or a Fastrr coupon CODE; this resolves it against the real base amount and (for a coupon) the live, active
@@ -112,7 +113,7 @@ class DiscountsService {
       return { defaultDiscount, customerType, coupons, fastrr: { available: true as boolean, coupons: fastrrCoupons, reason: null as string | null } };
     } catch (error: any) {
       // Not configured or unreachable: say so. Never substitute made-up coupons.
-      return { defaultDiscount, fastrr: { available: false as boolean, coupons: [] as FastrrCouponOption[], reason: (error?.message as string) ?? "Fastrr coupons are unavailable" } , customerType, coupons };
+      return { defaultDiscount, fastrr: { available: false as boolean, coupons: [] as FastrrCouponOption[], reason: userFacingReason(error, "Fastrr coupons are unavailable") } , customerType, coupons };
     }
   }
 

@@ -11,6 +11,7 @@ import { SAVE_TX_OPTIONS, saveAbandonment } from "../shiprocket/shiprocket.aband
 import { fetchAbandonedCarts, FastrrRecoveryError, validateRange, type FetchCartsOptions } from "./fastrr-recovery.client.js";
 import { FastrrRecoveryConfigError, loadFastrrRecoveryConfig, type FastrrRecoveryConfig } from "./fastrr-recovery.config.js";
 import { mapFastrrCart, type RecoveryCart } from "./fastrr-recovery.mapper.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // Recovery of abandoned carts the CRM never received (e.g. webhooks lost while the server was suspended), read from Fastrr's own abandoned-cart report.
 //
@@ -287,7 +288,7 @@ export class FastrrRecoveryService {
         else skippedExisting++;
       } catch (error) {
         failed++;
-        errors.push({ cartId: cart.cartId!, reason: safeMessage(error instanceof Error ? error.message : String(error), "Could not save this cart").slice(0, 200) });
+        errors.push({ cartId: cart.cartId!, reason: safeMessage(userFacingReason(error, "Could not save this cart"), "Could not save this cart").slice(0, 200) });
       }
       handled++;
       if (handled % PROGRESS_EVERY === 0) await flush(false).catch(() => undefined);

@@ -10,6 +10,7 @@ import { logger } from "@/utils/logger.js";
 import { ActivitySource, ActivityType } from "../../../generated/prisma/enums.js";
 import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
 import type { WhatsAppProvider } from "./whatsapp.provider.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // "50 recipients per batch" per the E7.7 spec's own example. CONCURRENCY caps how many of those 50
 // are ever in flight to the provider at once - controlled concurrency, not thousands of
@@ -63,7 +64,7 @@ async function processRecipient(db: DbClient, messaging: WhatsAppMessagingServic
       await db.whatsAppCampaignRecipient.update({ where: { id: recipient.id }, data: { status: "SKIPPED", failureReason: error.message } });
       return "skipped";
     }
-    const message = error instanceof Error ? error.message : "Unknown error";
+    const message = userFacingReason(error, "Unknown error");
     logger.error("Campaign recipient processing failed unexpectedly", error);
     await db.whatsAppCampaignRecipient.update({ where: { id: recipient.id }, data: { status: "FAILED", failureReason: message } });
     return "failed";

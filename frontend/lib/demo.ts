@@ -6,10 +6,11 @@ import type { CurrentUser, Role } from "@/lib/api-client/types/auth.types";
 export const DEMO_TOKEN_KEY = "crm-demo-token";
 export const DEMO_PATH_PREFIX = "/demo";
 
-export type DemoRole = Extract<Role, "ADMIN" | "MANAGER" | "SALESPERSON">;
+export type DemoRole = Extract<Role, "ADMIN" | "MANAGER" | "HR" | "SALESPERSON">;
 export const DEMO_ROLE_OPTIONS: { value: DemoRole; label: string }[] = [
   { value: "ADMIN", label: "Admin" },
   { value: "MANAGER", label: "Manager" },
+  { value: "HR", label: "HR" },
   { value: "SALESPERSON", label: "Telecaller" },
 ];
 export const demoRoleLabel = (role: Role): string => DEMO_ROLE_OPTIONS.find((o) => o.value === role)?.label ?? role;
@@ -45,18 +46,57 @@ export function clearDemoToken(): void {
   }
 }
 
-/** Navigation shown in a demo: only screens the demo service implements, so nothing in the menu leads to a dead page. */
-export const DEMO_NAV_HREFS: Record<DemoRole, string[]> = {
-  ADMIN: ["/dashboard", "/dashboard/reports", "/dashboard/users", "/dashboard/leads", "/dashboard/orders", "/dashboard/offers", "/dashboard/products"],
-  MANAGER: ["/dashboard", "/dashboard/reports", "/dashboard/team", "/dashboard/salespersons", "/dashboard/leads", "/dashboard/orders", "/dashboard/offers", "/dashboard/products"],
-  SALESPERSON: ["/dashboard", "/dashboard/leads", "/dashboard/orders", "/dashboard/offers"],
-};
+/**
+ * Screens that have demo data and workflows. The demo menus are the REAL menus of each role (nothing is hidden); a menu page that is not in this list yet opens the
+ * consistent "not available in the demo" screen instead of a broken page. Detail pages (a lead, an order, a job ...) are covered by their list's prefix.
+ */
+export const DEMO_IMPLEMENTED_PREFIXES: string[] = [
+  "/dashboard",
+  "/dashboard/reports",
+  "/dashboard/users",
+  "/dashboard/staff",
+  "/dashboard/groups",
+  "/dashboard/leads",
+  "/dashboard/orders",
+  "/dashboard/offers",
+  "/dashboard/products",
+  "/dashboard/team",
+  "/dashboard/salespersons",
+  "/dashboard/jobs",
+  "/dashboard/recruiters",
+  "/dashboard/coupons",
+  "/dashboard/segments",
+  "/dashboard/sources",
+  "/dashboard/tickets",
+  "/dashboard/virtual-numbers",
+  "/dashboard/reconciliation",
+  "/dashboard/refunds",
+  "/dashboard/shiprocket",
+  "/dashboard/audit",
+  "/dashboard/my-orders",
+  "/dashboard/integrations",
+  "/dashboard/orders-dashboard",
+  "/dashboard/attendance",
+  "/dashboard/my-attendance",
+  "/dashboard/abandoned-leads",
+  "/dashboard/performance-matrix",
+  "/dashboard/report-automation",
+  "/dashboard/whatsapp",
+  "/dashboard/customers",
+  "/dashboard/profile",
+  "/admin/sales-incentives",
+];
+
+/** Pages reached from inside the app (a link, not a menu entry): open to every demo role, whose own data the demo API still scopes and gates. */
+export const DEMO_LINKED_PREFIXES: string[] = ["/dashboard/customers", "/dashboard/profile"];
 
 /** The one message shown wherever the demo has no data for a screen (the demo API answers the same words for an unimplemented endpoint). */
 export const DEMO_UNAVAILABLE_MESSAGE = "This screen or feature is not available in the demo.";
 
-/** Whether a dashboard URL is a screen the demo covers: the role's menu pages and their detail pages (a lead, an order, a salesperson). */
-export function isDemoPathAvailable(pathname: string, role: DemoRole): boolean {
+/** Whether a dashboard URL is covered by the demo AND belongs to the role's real menu (`menuHrefs`), detail pages included. */
+export function isDemoPathAvailable(pathname: string, menuHrefs: readonly string[]): boolean {
   const path = pathname.replace(/\/+$/, "") || "/dashboard";
-  return DEMO_NAV_HREFS[role].some((href) => path === href || (href !== "/dashboard" && path.startsWith(`${href}/`)));
+  if (path === "/dashboard") return true; // the dashboard page itself sends HR to its own home page
+  const covers = (list: readonly string[]) => list.some((href) => path === href || (href !== "/dashboard" && path.startsWith(`${href}/`)));
+  return covers(DEMO_IMPLEMENTED_PREFIXES) && (covers(menuHrefs) || covers(DEMO_LINKED_PREFIXES));
 }

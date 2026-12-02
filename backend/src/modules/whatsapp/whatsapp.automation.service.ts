@@ -9,6 +9,7 @@ import type { WhatsAppAutomationType } from "../../../generated/prisma/enums.js"
 import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
 import { AUTOMATION_TYPES } from "./whatsapp.automation.types.js";
 import type { AutomationConfigView, AutomationOutcome, DispatchInput, UpdateAutomationConfigInput } from "./whatsapp.automation.types.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // E7.6 Lifecycle Automation. LifecycleAutomationService -> WhatsAppMessagingService -> WhatsAppProvider
 // is the only send path this module ever uses (never AiSensy/Gupshup directly), preserving
@@ -114,7 +115,7 @@ class LifecycleAutomationService {
       // valid mobile, order/customer mismatch, WhatsApp not configured) - a clean skip, not a bug.
       // Anything else is a genuinely unexpected failure in the automation's own execution.
       if (error instanceof ApiError) return this.finish(runId, "SKIPPED", error.message);
-      const message = error instanceof Error ? error.message : "Unknown automation error";
+      const message = userFacingReason(error, "Unknown automation error");
       logger.error("WhatsApp lifecycle automation failed unexpectedly", error);
       return this.finish(runId, "FAILED", message);
     }

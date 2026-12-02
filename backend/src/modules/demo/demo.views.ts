@@ -22,12 +22,13 @@ const ref = (u: DemoUser) => ({ id: u.id, name: u.name, username: u.username });
 
 /** Admin: everything. Manager: leads of the manager's own team. Telecaller: only the leads assigned to that telecaller. */
 export function leadsFor(w: DemoWorld, v: Viewer): DemoLead[] {
+  if (v.role === "HR") return []; // as in the real CRM, HR has no leads, orders or customers
   if (v.role === "ADMIN") return w.leads;
   if (v.role === "MANAGER") return w.leads.filter((l) => l.managerId === v.user.id);
   return w.leads.filter((l) => l.ownerId === v.user.id);
 }
 export const teamFor = (w: DemoWorld, v: Viewer): DemoUser[] =>
-  v.role === "ADMIN" ? w.users.filter((u) => u.role === "SALESPERSON") : v.role === "MANAGER" ? w.users.filter((u) => u.role === "SALESPERSON" && u.managerId === v.user.id) : [v.user];
+  v.role === "ADMIN" || v.role === "HR" ? w.users.filter((u) => u.role === "SALESPERSON") : v.role === "MANAGER" ? w.users.filter((u) => u.role === "SALESPERSON" && u.managerId === v.user.id) : [v.user];
 export function ordersFor(w: DemoWorld, v: Viewer): DemoOrder[] {
   const ids = new Set(leadsFor(w, v).map((l) => l.id));
   return w.orders.filter((o) => ids.has(o.leadId));
@@ -131,7 +132,7 @@ export function leadCalls(w: DemoWorld, leadId: string) {
       transcript: null,
       agent: { id: c.agentId, name: users.get(c.agentId)?.name ?? "Demo Telecaller" },
       notes: c.notes,
-      outcome: null,
+      outcome: c.outcome ?? null,
     }));
 }
 
@@ -297,10 +298,15 @@ export function peopleLists(w: DemoWorld, v: Viewer) {
   };
 }
 
-export const callOutcomes = () =>
-  [
-    ["Interested", "INTERESTED", "INTERESTED", false], ["Not interested", "NOT_INTERESTED", "NOT_INTERESTED", false], ["Call back later", "CALL_BACK", "FOLLOW_UP", true], ["No answer", "NO_ANSWER", "NOT_CONNECTED", false],
-  ].map(([name, code, category, requiresFollowup], i) => ({ id: demoId(13, i + 1), name, code, category, requiresFollowup, requiresNote: false }));
+export const callOutcomes = (): { id: string; name: string; code: string; category: string; requiresFollowup: boolean; requiresNote: boolean }[] =>
+  (
+    [
+      ["Interested", "INTERESTED", "INTERESTED", false],
+      ["Not interested", "NOT_INTERESTED", "NOT_INTERESTED", false],
+      ["Call back later", "CALL_BACK", "FOLLOW_UP", true],
+      ["No answer", "NO_ANSWER", "NOT_CONNECTED", false],
+    ] as const
+  ).map(([name, code, category, requiresFollowup], i) => ({ id: demoId(13, i + 1), name, code, category, requiresFollowup, requiresNote: false }));
 
 // ---- orders --------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -376,8 +382,8 @@ export function orderDetail(w: DemoWorld, v: Viewer, id: string) {
   const shipped = o.status === "SHIPPED" || o.status === "DELIVERED";
   return {
     id: o.id, orderNumber: o.orderNumber, status: o.status, source: o.source, currency: "INR",
-    subtotal: money(o.total), discountAmount: "0.00", taxAmount: "0.00", shippingAmount: "0.00", totalAmount: money(o.total), discountReason: null, externalNumber: null,
-    shippingAddress: { name: `${lead.firstName} ${lead.lastName}`, line1: "12 Demo Street (fictional)", city: lead.location, state: "Maharashtra", pincode: "000000", phone: lead.mobile },
+    subtotal: money(o.items ? o.items.reduce((s, i) => s + i.unitPrice * i.quantity, 0) : o.total), discountAmount: money(o.discount ?? 0), taxAmount: "0.00", shippingAmount: money(o.shipping ?? 0), totalAmount: money(o.total), discountReason: o.discount ? "Discount applied (demo)" : null, externalNumber: null,
+    shippingAddress: o.address ?? { name: `${lead.firstName} ${lead.lastName}`, line1: "12 Demo Street (fictional)", city: lead.location, state: "Maharashtra", pincode: "000000", phone: lead.mobile },
     shippingPincode: "000000", parcelWeightKg: money(product.weightKg * o.quantity), cancelReason: cancelled ? "Demo cancellation" : null,
     shopifyCancellation: null, paymentLinkCancellation: null, shopifyPaymentSync: null, shiprocketSync: null, shiprocketCancellation: null, whatsappNotification: null,
     confirmedBy: seller ? { id: seller.id, name: seller.name } : null, createdByUser: seller ? { id: seller.id, name: seller.name } : null,
@@ -388,7 +394,7 @@ export function orderDetail(w: DemoWorld, v: Viewer, id: string) {
     leadSource: w.sources.find((s) => s.id === lead.sourceId) ?? null,
     bookedBy: seller ? ref(seller) : null,
     leadOwner: owner ? { id: owner.id, name: owner.name } : null,
-    items: [{ id: demoId(14, Number(o.id.slice(-4))), productId: product.id, variantId: null, productName: product.name, variantName: null, sku: product.sku, quantity: o.quantity, unitPrice: money(product.price), discountAmount: "0.00", taxAmount: "0.00", totalPrice: money(o.total), itemType: "CATALOG" }],
+    items: (o.items ?? [{ name: product.name, productId: product.id, quantity: o.quantity, unitPrice: product.price }]).map((i, n) => ({ id: demoId(14, Number(o.id.slice(-4)) * 10 + n), productId: i.productId, variantId: null, productName: i.name, variantName: null, sku: i.productId ? (w.products.find((p) => p.id === i.productId)?.sku ?? null) : null, quantity: i.quantity, unitPrice: money(i.unitPrice), discountAmount: "0.00", taxAmount: "0.00", totalPrice: money(i.unitPrice * i.quantity), itemType: i.custom ? "CUSTOM" : "CATALOG" })),
     payments: [{ id: demoId(15, Number(o.id.slice(-4))), status: o.paymentStatus, method: o.method, amount: money(o.total), currency: "INR", provider: null, providerPaymentId: null, transactionReference: null, paidAt: paid ? iso(o.at + 20 * 60_000) : null, failedAt: o.paymentStatus === "FAILED" ? iso(o.at + HOUR) : null, refundedAt: null, refundedAmount: null, failureReason: null, createdAt: iso(o.at), source: null, paymentUrl: null, paymentExpiresAt: null }],
     shipments: shipped ? [{ id: demoId(16, Number(o.id.slice(-4))), status: o.status === "DELIVERED" ? "DELIVERED" : "IN_TRANSIT", courier: "Demo Courier", trackingNumber: `DEMO${o.id.slice(-6)}`, trackingUrl: null, shippedAt: iso(o.at + DAY), expectedDeliveryAt: iso(o.at + 4 * DAY), deliveredAt: o.status === "DELIVERED" ? iso(o.at + 3 * DAY) : null, returnedAt: null, createdAt: iso(o.at + DAY) }] : [],
     tracking: { state: "NOT_CREATED", headline: shipped ? "Shipped (demo data)" : "Order confirmed (demo data)", shipments: [], orderEvents: [] },

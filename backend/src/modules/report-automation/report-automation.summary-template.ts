@@ -19,7 +19,7 @@ const MEANING: Record<ShopifySummaryVariable, string> = {
 /** {{1}}..{{5}} of the message in order, with the named variable each position is filled through. */
 export const SUMMARY_TEMPLATE_MAPPING: { position: number; variable: ShopifySummaryVariable; meaning: string }[] = SHOPIFY_SUMMARY_VARIABLES.map((variable, i) => ({ position: i + 1, variable, meaning: MEANING[variable] }));
 
-export type SummaryTemplateState = "NOT_ADDED" | "NOT_APPROVED" | "VARIABLES_MISMATCH" | "READY";
+export type SummaryTemplateState = "NOT_ADDED" | "NOT_APPROVED" | "VARIABLES_MISMATCH" | "READY" | "ADMIN_ONLY";
 
 export interface SummaryTemplateStatus {
   name: string;
@@ -53,6 +53,8 @@ const consequence = (selected: boolean): string =>
  */
 const SUMMARY_FAMILY = /^aayushwellness_daily_team_report_3(?:_[A-Za-z0-9_]+)?$/;
 export const isSummaryTemplateName = (name: string): boolean => SUMMARY_FAMILY.test(name);
+/** The Shopify Orders Summary, by name OR by its exact five company-wide variables - whatever the template is called. Only an Admin may use it (it is built from every order in the company). */
+export const isShopifySummaryTemplate = (t: { name: string; variables: unknown }): boolean => isSummaryTemplateName(t.name) || isShopifySummarySet(variableNames(t.variables));
 const isSummaryCandidate = (t: StoredTemplate): boolean => isSummaryTemplateName(t.name) || (isReportTemplateName(t.name) && isShopifySummarySet(variableNames(t.variables)));
 const isReady = (t: StoredTemplate): boolean => t.status === "APPROVED" && isShopifySummarySet(variableNames(t.variables)) && evaluateReportTemplate(t).ok;
 

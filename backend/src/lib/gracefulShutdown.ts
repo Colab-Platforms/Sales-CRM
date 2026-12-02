@@ -2,6 +2,8 @@
 // released by a recipient's WhatsApp reply - is given a bounded time to finish; it is never waited for indefinitely, and this cannot promise that every in-flight delivery completes (a SIGKILL, a crash or a
 // power loss still interrupt work, which is why interrupted report parts are recovered as UNCERTAIN on the next reply).
 
+const IDLE_SWEEP_MS = 50;
+
 export type DrainResult = "drained" | "timeout";
 
 /** Runs `work` and resolves "drained" when it finishes, or "timeout" after `timeoutMs` (the work is then left running; nothing waits for it). A failing `work` counts as drained - the caller only needs to know that it stopped. */
@@ -37,12 +39,21 @@ export function installGracefulShutdown(options: ShutdownOptions): void {
     if (started) return;
     started = true;
     log("[shutdown] SIGTERM received: no new connections; waiting for in-flight WhatsApp work");
+    // A real HTTP server reports when its last in-flight request has been answered; exiting before that cuts those requests off and the browser sees a dropped connection.
+    let requestsFinished: Promise<unknown> = Promise.resolve();
     try {
-      server.close();
+      if (typeof (server as { closeIdleConnections?: unknown }).closeIdleConnections === "function") {
+        const closeIdle = () => (server as unknown as { closeIdleConnections: () => void }).closeIdleConnections();
+        // A connection that was busy becomes idle once its request is answered, and would then be kept open for the whole keep-alive time: keep closing idle ones until the server is closed.
+        const sweep = setInterval(closeIdle, IDLE_SWEEP_MS);
+        sweep.unref?.();
+        requestsFinished = new Promise<void>((resolve) => void server.close(() => { clearInterval(sweep); resolve(); }));
+        closeIdle();
+      } else server.close();
     } catch {
       /* already closed */
     }
-    void drainWithin(drain, timeoutMs).then((result) => {
+    void drainWithin(() => Promise.all([drain(), requestsFinished]), timeoutMs).then((result) => {
       log(result === "drained" ? "[shutdown] in-flight work finished" : `[shutdown] gave up waiting after ${timeoutMs} ms; exiting`);
       exit(0);
     });

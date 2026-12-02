@@ -15,7 +15,7 @@ import { writeShopifySyncSetting } from "../settings/shopify-sync.setting.js";
 import { applyShipmentUpdate } from "./shiprocket.apply.js";
 import { readShiprocketCancellation } from "./shiprocket.cancellation.js";
 import ShiprocketShipmentsService, { type ShiprocketApi, type ShiprocketCancelApi } from "./shiprocket.shipments.service.js";
-import { loadShiprocketConfig } from "./shiprocket.config.js";
+import { loadShiprocketConfig, ShiprocketConfigError } from "./shiprocket.config.js";
 
 class Rollback extends Error {}
 async function inRollback(fn: (tx: Prisma.TransactionClient) => Promise<void>): Promise<void> {
@@ -323,7 +323,7 @@ describe("Shiprocket refuses, or is unavailable, and the retry", () => {
     await withEnv(() => inRollback(async (tx) => {
       const sr = fakeShiprocket();
       let configured = true;
-      const w = await world(tx, sr, () => { if (!configured) throw new Error("Shiprocket is not configured: SHIPROCKET_EMAIL"); return CONFIG; });
+      const w = await world(tx, sr, () => { if (!configured) throw new ShiprocketConfigError("Shiprocket is not configured: SHIPROCKET_EMAIL"); return CONFIG; });
       const o = await submitted(w);
       configured = false;
       const out = await w.orders.cancelOrder(o.actor, o.orderId, {});
