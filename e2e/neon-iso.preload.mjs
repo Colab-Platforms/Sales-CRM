@@ -7,4 +7,5 @@ const { neonConfig } = await import(pathToFileURL(path.join(backend, "node_modul
 neonConfig.useSecureWebSocket = false;
 neonConfig.pipelineConnect = false;
 neonConfig.pipelineTLS = false;
-neonConfig.wsProxy = () => process.env.E2E_WS_PROXY ?? "127.0.0.1:5545/v1";
+// A function wsProxy must return the full address: the driver does not append ?address= for us (the proxy needs it to know where to connect).
+neonConfig.wsProxy = (host, port) => `${process.env.E2E_WS_PROXY ?? "127.0.0.1:5545/v1"}?address=${host}:${port}`;

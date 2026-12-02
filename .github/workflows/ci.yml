@@ -37,10 +37,7 @@ jobs:
 
       # Isolated Postgres + the Neon websocket proxy the app's driver needs (same layout as local: db on 5544, proxy on 5545).
       - name: Start isolated database
-        run: |
-          docker run -d --name crm-iso-pg -e POSTGRES_DB=crm_iso -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5544:5432 postgres:17
-          docker run -d --name crm-iso-ws --network host -e LISTEN_PORT=:5545 -e 'ALLOW_ADDR_REGEX=.*' ghcr.io/neondatabase/wsproxy:latest
-          for i in $(seq 1 30); do docker exec crm-iso-pg pg_isready -U postgres -d crm_iso && break || sleep 2; done
+        run: docker compose -f ../e2e/docker-compose.yml up -d --wait
       - name: Apply migrations
         run: npx prisma migrate deploy
       - name: Database tests
@@ -88,10 +85,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: e2e
       - name: Start isolated database
-        run: |
-          docker run -d --name crm-iso-pg -e POSTGRES_DB=crm_iso -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5544:5432 postgres:17
-          docker run -d --name crm-iso-ws --network host -e LISTEN_PORT=:5545 -e 'ALLOW_ADDR_REGEX=.*' ghcr.io/neondatabase/wsproxy:latest
-          for i in $(seq 1 30); do docker exec crm-iso-pg pg_isready -U postgres -d crm_iso && break || sleep 2; done
+        run: docker compose -f e2e/docker-compose.yml up -d --wait
       - run: npx prisma migrate deploy
         working-directory: backend
       - run: npx playwright test

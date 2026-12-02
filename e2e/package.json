@@ -3,9 +3,14 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "setup": "node setup.mjs",
+    "stack:up": "docker compose up -d --wait",
+    "stack:down": "docker compose down",
     "seed": "node seed.mjs",
     "test": "playwright test",
+    "test:ui": "playwright test --ui",
     "test:headed": "playwright test --headed",
+    "e2e": "node setup.mjs && playwright test",
     "report": "playwright show-report"
   },
   "devDependencies": {

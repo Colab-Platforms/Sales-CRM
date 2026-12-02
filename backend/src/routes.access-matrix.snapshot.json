@@ -17,6 +17,7 @@
  "DELETE /demo/whatsapp/templates/:id": "NONE",
  "DELETE /lead/leads/:id": "ADMIN",
  "DELETE /report-automation/customer-messages/saved-contacts/:leadId": "ADMIN",
+ "DELETE /report-automation/customer-messages/saved-contacts/private/:id": "ADMIN,MANAGER",
  "DELETE /report-automation/deliveries/:id": "ADMIN",
  "DELETE /segments/:id": "ADMIN",
  "DELETE /whatsapp/cloud-config": "ADMIN",
