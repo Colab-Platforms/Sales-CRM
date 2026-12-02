@@ -81,6 +81,7 @@ after(async () => {
   await prisma.customerMessageRecipient.deleteMany({ where: { batchId: { in: batches } } });
   await prisma.customerMessageBatch.deleteMany({ where: { id: { in: batches } } });
   await prisma.whatsAppTemplate.deleteMany({ where: { id: templateId } });
+  await prisma.customerMessageContact.deleteMany({ where: { ownerId: { in: made.users } } });
   await prisma.leadSegment.deleteMany({ where: { leadId: { in: made.leads } } });
   await prisma.activity.deleteMany({ where: { leadId: { in: made.leads } } });
   const extra = (await prisma.lead.findMany({ where: { OR: [{ groupId: { in: made.groups } }, { assignedManagerId: { in: made.users } }, { normalizedMobile: { in: [...Object.values(PHONES), n(20), n(21), n(40)] } }] }, select: { id: true } })).map((l) => l.id);
@@ -164,38 +165,56 @@ describe("adding and selecting contacts", () => {
     assert.ok(!(await call("GET", `/saved-contacts?search=${tag}`, managerA)).text.includes(ADMIN_ADDED), "an unassigned Admin contact is outside every team");
   });
 
-  it("a Manager adds a contact to THEIR team: they can see, search, save and message it; the other Manager and the Admin's team view do not mix", async () => {
-    const phone = n(20);
+  it("a Manager's new number is kept as their PRIVATE contact - never a CRM lead: they can see, select and message it; nobody else can", async () => {
+    const leadsBefore = await prisma.lead.count();
     for (const username of ["aditya_awl", undefined]) {
-      const p = username ? n(21) : phone;
+      const p = username ? n(21) : n(20);
       const r = await call("POST", "/saved-contacts", managerA, { name: `Mgr Added ${tag}`, phone: p }, username);
       assert.equal(r.status, 201, r.text);
+      assert.equal(r.json.data.outcome, "SAVED_PRIVATE");
       const id = r.json.data.contact.id as string;
-      const lead = await prisma.lead.findUniqueOrThrow({ where: { id }, select: { groupId: true, assignedManagerId: true } });
-      assert.equal(lead.assignedManagerId, managerA.id);
-      assert.ok(lead.groupId && made.groups.includes(lead.groupId), "inside their own group");
-      assert.ok((await call("GET", `/saved-contacts?search=${tag}`, managerA, undefined, username)).json.data.contacts.some((c: { id: string }) => c.id === id), "in their saved list");
-      assert.ok((await call("GET", `/contacts?search=${p.slice(-6)}`, managerA, undefined, username)).json.data.some((c: { id: string }) => c.id === id), "in their CRM search");
+      assert.equal(await prisma.lead.count({ where: { normalizedMobile: p } }), 0, "no CRM lead exists for it");
+      assert.ok((await call("GET", `/saved-contacts?search=${tag}`, managerA, undefined, username)).json.data.privateContacts.some((c: { id: string }) => c.id === id), "in their saved list");
+      assert.ok(!(await call("GET", `/contacts?search=${p.slice(-6)}`, managerA, undefined, username)).text.includes(p), "it is not a CRM contact");
       assert.ok(!(await call("GET", `/saved-contacts?search=${tag}`, managerB, undefined, username)).text.includes(p), "the other Manager does not see it");
-      const batch = await message(managerA, [id]);
-      assert.ok(batch.recipients.some((x) => x.phone === p));
-      assert.ok((await previous(managerA, tag, username)).some((x) => x.id === id), "and it now shows as previously messaged");
+      // the HTTP route accepts the request (its own sender has no Meta configuration here, so nothing can leave); the FAKE sender proves what would be sent
+      const preview = await call("POST", "/preview", managerA, { templateId, values });
+      const http = await call("POST", "", managerA, { templateId, values, leadIds: [], contactIds: [id], idempotencyKey: `${tag}-${randomUUID()}`, reviewToken: preview.json.data.reviewToken });
+      assert.ok(http.status < 300, http.text);
+      assert.equal(http.json.data.recipients[0].phone, p);
+      const before = sent.length;
+      const batch = await service().create(actor(managerA), { templateId, values, leadIds: [], contactIds: [id], idempotencyKey: `${tag}-${randomUUID()}` });
+      assert.equal(batch.recipients.length, 1);
+      assert.deepEqual(sent.slice(before), [p], "the fake sender received exactly this number");
     }
+    assert.equal(await prisma.lead.count(), leadsBefore, "no CRM lead was created by any of this");
   });
 
-  it("a Manager adding a number that already belongs to another team is refused without revealing whose it is; their own team's number is just saved (no duplicate)", async () => {
-    const other = await call("POST", "/saved-contacts", managerA, { name: "Anyone", phone: PHONES.b1 });
-    assert.equal(other.status, 403, other.text);
-    assert.ok(!other.text.includes("Bharat") && !other.text.includes(PHONES.b1.slice(-5)), "no name or number of the other team's contact");
-    const unassigned = await call("POST", "/saved-contacts", managerA, { name: "Anyone", phone: PHONES.admin1 });
-    assert.equal(unassigned.status, 403, "an unassigned CRM contact is outside their team too");
+  it("every non-team number gets the SAME answer (new, another team's lead, an unassigned record), so nothing reveals whether it exists in the CRM", async () => {
+    const fresh = await mkUser("ManagerSame", Role.MANAGER);
+    const answers: unknown[] = [];
+    for (const phone of [n(70), PHONES.b1, PHONES.admin1]) {
+      const r = await call("POST", "/saved-contacts", fresh, { name: "Same", phone });
+      answers.push([r.status, r.json.message, r.json.data.outcome, Object.keys(r.json.data).sort(), Object.keys(r.json.data.contact).sort()]);
+      const dup = await call("POST", "/saved-contacts", fresh, { name: "Same", phone });
+      answers.push([dup.status, dup.json.message.replace(/\(.*\)/, "(number)").replace(/: .* /, ": name ")]);
+      assert.ok(!r.text.includes("Bharat") && !r.text.includes("Unassigned"));
+    }
+    for (let i = 2; i < answers.length; i += 2) {
+      assert.deepEqual(answers[i], answers[0], "first save answers identically");
+      assert.deepEqual(answers[i + 1], answers[1], "a repeat answers identically");
+    }
+    assert.equal(await prisma.lead.count({ where: { normalizedMobile: n(70) } }), 0);
+  });
+
+  it("a Manager adding their own team's number just saves it (no duplicate record); saving the same number twice is refused", async () => {
     const before = await prisma.lead.count({ where: { normalizedMobile: PHONES.a2 } });
     const mine = await call("POST", "/saved-contacts", managerA, { name: "Renamed?", phone: PHONES.a2 });
     assert.equal(mine.status, 200, mine.text);
     assert.equal(mine.json.data.outcome, "SAVED_EXISTING");
     assert.equal(mine.json.data.contact.id, leadA2);
     assert.equal(await prisma.lead.count({ where: { normalizedMobile: PHONES.a2 } }), before, "no second record");
-    assert.equal((await call("POST", "/saved-contacts", managerA, { name: "Again", phone: PHONES.a2 })).status, 409, "saving the same number twice is refused");
+    assert.equal((await call("POST", "/saved-contacts", managerA, { name: "Again", phone: PHONES.a2 })).status, 409);
   });
 
   it("a Manager can save an existing team contact, but not another team's lead (by id); removing from the shared list stays Admin only", async () => {
@@ -206,12 +225,13 @@ describe("adding and selecting contacts", () => {
     assert.equal((await call("DELETE", `/saved-contacts/${leadA1}`, admin)).status, 200);
   });
 
-  it("a Manager who runs no group cannot add a contact (it would belong to nobody they can see)", async () => {
+  it("a Manager who runs no group can still add a number: it is kept as their private recipient, not as a CRM lead", async () => {
     const lone = await mkUser("ManagerLone", Role.MANAGER);
     const r = await call("POST", "/saved-contacts", lone, { name: "Nobody", phone: n(30) });
-    assert.equal(r.status, 400, r.text);
-    assert.match(r.json.message, /do not run a group/);
-    assert.equal(await prisma.lead.count({ where: { normalizedMobile: n(30) } }), 0);
+    assert.equal(r.status, 201, r.text);
+    assert.equal(r.json.data.outcome, "SAVED_PRIVATE");
+    assert.equal(await prisma.lead.count({ where: { normalizedMobile: n(30) } }), 0, "no CRM lead was created");
+    assert.equal(await prisma.customerMessageContact.count({ where: { ownerId: lone.id, phone: n(30) } }), 1);
   });
 
   it("direct API: a Manager cannot message another team's lead, an unassigned contact or a typed outside number, even by id", async () => {
@@ -224,5 +244,97 @@ describe("adding and selecting contacts", () => {
       assert.match(r.json.message, /not available to you/);
     }
     assert.equal(sent.length, before, "nothing reached the sender");
+  });
+});
+
+describe("private Customer Message recipients: any valid number, for the Manager who saved it", () => {
+  const leadSnapshot = async (id: string) => prisma.lead.findUniqueOrThrow({ where: { id }, select: { groupId: true, ownerId: true, assignedManagerId: true, firstName: true, mobile: true, updatedAt: true } });
+
+  it("another team's number (and an unassigned CRM number) is saved privately: no lead is created or changed, and nothing about the other record is shown", async () => {
+    const otherBefore = await leadSnapshot(leadB1);
+    const leadsBefore = await prisma.lead.count();
+    for (const [phone, label] of [[PHONES.b1, "another team"], [PHONES.admin1, "unassigned"]] as const) {
+      for (const username of ["aditya_awl", undefined]) {
+        const mgr = username ? await mkUser(`ManagerP${label.length}${tag.slice(0, 2)}`, Role.MANAGER) : managerA;
+        const r = await call("POST", "/saved-contacts", mgr, { name: `Typed ${label}`, phone }, username);
+        assert.equal(r.status, 201, r.text);
+        assert.equal(r.json.data.outcome, "SAVED_PRIVATE");
+        assert.ok(!r.text.includes("Bharat") && !r.text.includes("Unassigned"), "the other record's name is not revealed");
+        assert.ok(!(await call("GET", `/contacts?search=${phone.slice(-6)}`, mgr, undefined, username)).text.includes(label === "another team" ? "Bharat" : "Unassigned"), "CRM search is unchanged: the record stays hidden");
+      }
+    }
+    assert.equal(await prisma.lead.count(), leadsBefore, "no CRM lead was created");
+    assert.deepEqual(await leadSnapshot(leadB1), otherBefore, "the other team's lead is untouched");
+    // it is in A's own list, and in nobody else's
+    const mine = (await call("GET", "/saved-contacts?search=", managerA)).json.data;
+    assert.ok(mine.privateContacts.some((c: { phone: string }) => c.phone === PHONES.b1));
+    assert.ok(!(await call("GET", "/saved-contacts?search=", managerB)).json.data.privateContacts.some((c: { phone: string }) => c.phone === PHONES.b1), "another Manager does not see it");
+    assert.deepEqual((await call("GET", "/saved-contacts?search=", admin)).json.data.privateContacts, [], "an Admin's list holds only their own (none)");
+    // CRM visibility is unchanged: A still cannot find or select B's lead
+    assert.ok(!(await call("GET", `/contacts?search=${PHONES.b1.slice(-6)}`, managerA)).text.includes("Bharat"));
+    assert.ok(!phonesOf(await previous(managerA, tag)).includes(PHONES.b1));
+  });
+
+  it("duplicates: the same number cannot be saved twice by one Manager, but another Manager may keep their own copy", async () => {
+    const again = await call("POST", "/saved-contacts", managerA, { name: "Again", phone: PHONES.b1 });
+    assert.equal(again.status, 409, again.text);
+    assert.match(again.json.message, /already in your saved contacts/);
+    assert.equal(await prisma.customerMessageContact.count({ where: { ownerId: managerA.id, phone: PHONES.b1 } }), 1);
+    const b = await call("POST", "/saved-contacts", managerB, { name: "B copy", phone: PHONES.a1 });
+    assert.equal(b.status, 201, "a number of another team's lead is B's to keep privately too");
+    assert.equal(await prisma.customerMessageContact.count({ where: { phone: PHONES.a1 } }), 1);
+    // spacing / format variants of the same number are the same number
+    assert.equal((await call("POST", "/saved-contacts", managerA, { name: "Again", phone: `0${PHONES.b1.slice(3)}` })).status, 409);
+  });
+
+  it("the Manager can select the private contact and send to it (fake sender); the owner's other Manager and the Admin cannot use someone else's contact", async () => {
+    const id = (await prisma.customerMessageContact.findFirstOrThrow({ where: { ownerId: managerA.id, phone: PHONES.b1 } })).id;
+    const preview = await call("POST", "/preview", managerA, { templateId, values });
+    const body = { templateId, values, leadIds: [], contactIds: [id], reviewToken: preview.json.data.reviewToken };
+    // someone else's contact id, by direct API
+    for (const who of [managerB, admin]) {
+      const r = await call("POST", "", who, { ...body, idempotencyKey: `${tag}-${randomUUID()}` });
+      assert.equal(r.status, 403, `${who.role}: ${r.text}`);
+      assert.match(r.json.message, /not available to you/);
+    }
+    for (const who of [repA, hr, recruiter]) assert.equal((await call("POST", "", who, { ...body, idempotencyKey: `${tag}-${randomUUID()}` })).status, 403);
+    const ok = await call("POST", "", managerA, { ...body, idempotencyKey: `${tag}-${randomUUID()}` });
+    assert.ok(ok.status < 300, ok.text);
+    assert.equal(ok.json.data.recipients.length, 1);
+    assert.equal(ok.json.data.recipients[0].phone, PHONES.b1);
+    const before = sent.length;
+    await service().create(actor(managerA), { templateId, values, leadIds: [], contactIds: [id], idempotencyKey: `${tag}-${randomUUID()}` });
+    assert.deepEqual(sent.slice(before), [PHONES.b1], "the fake sender received exactly this number");
+    const row = await prisma.customerMessageRecipient.findFirstOrThrow({ where: { batchId: ok.json.data.id } });
+    assert.equal(row.leadId, null, "recorded without any CRM lead");
+  });
+
+  it("scheduled: still sent while the contact is in the owner's list; failed (not sent) if the owner removed it before the time", async () => {
+    const mk = async (phone: string, name: string) => (await prisma.customerMessageContact.create({ data: { ownerId: managerA.id, phone, name } })).id;
+    const keep = await mk(n(51), "Keep"), drop = await mk(n(52), "Drop");
+    const clock = { now: new Date() };
+    const out: string[] = [];
+    const svc = new ReviewedCustomerMessageService({ now: () => clock.now, sender: async (i) => { out.push(i.to); return { providerMessageId: `wamid.${randomUUID()}` }; } });
+    const due = new Date(clock.now.getTime() + 3_600_000);
+    const batch = await svc.create(actor(managerA), { templateId, values, leadIds: [], contactIds: [keep, drop], sendAt: due.toISOString(), idempotencyKey: `${tag}-${randomUUID()}` });
+    assert.equal((await call("DELETE", `/saved-contacts/private/${drop}`, managerB)).status, 404, "another Manager cannot remove it");
+    assert.equal((await call("DELETE", `/saved-contacts/private/${drop}`, managerA)).status, 200);
+    clock.now = new Date(due.getTime() + 30_000);
+    await svc.runDue();
+    assert.deepEqual(out, [n(51)]);
+    const rows = Object.fromEntries((await prisma.customerMessageRecipient.findMany({ where: { batchId: batch.id } })).map((r) => [r.phone, r]));
+    assert.equal(rows[n(51)]!.status, "SENT");
+    assert.equal(rows[n(52)]!.status, "FAILED");
+  });
+
+  it("Daily report restrictions are unchanged: the same outside number is still refused in the Daily report list; Salesperson, HR and Recruiter are refused on the private routes", async () => {
+    const put = await call("PUT", "/../config", managerA, { enabled: false, recipients: [{ name: "X", phone: PHONES.b1 }], sendTime: "09:00", timezone: "Asia/Kolkata", reportFor: "YESTERDAY", templateName: "daily_team_report", languageCode: "en", options: { teamSummary: true, calls: true, leads: true, sales: true, followUps: true }, sendText: true, sendExcel: false, includedUserIds: [] });
+    assert.equal(put.status, 403, put.text);
+    assert.match(put.json.message, /do not belong to your team/);
+    for (const who of [repA, hr, recruiter]) {
+      assert.equal((await call("DELETE", "/saved-contacts/private/11111111-1111-4111-8111-111111111111", who)).status, 403);
+      assert.equal((await call("POST", "/saved-contacts", who, { name: "X", phone: n(60) })).status, 403);
+    }
+    assert.equal(await prisma.customerMessageContact.count({ where: { phone: n(60) } }), 0);
   });
 });

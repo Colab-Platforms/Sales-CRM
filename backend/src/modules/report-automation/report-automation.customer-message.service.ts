@@ -64,6 +64,8 @@ export interface CreateBatchInput {
   leadIds: string[];
   /** People from the sender's OWN daily report list (they need not be CRM leads). */
   reportRecipientIds?: string[];
+  /** The sender's OWN private saved recipients (CustomerMessageContact): any number they chose to message, valid only for the Manager who saved it. */
+  contactIds?: string[];
   /** ISO date-time; omitted or null = send now. */
   sendAt?: string | null;
   idempotencyKey: string;
@@ -188,11 +190,12 @@ export class CustomerMessageService {
     return { ok: r.ok, errors: r.errors, text: renderMessage(t.body, r.values), parts: staticParts(readProviderStructure(t.components)), fields, values: r.values, reviewToken: reviewTokenOf(t) };
   }
 
-  private async resolveRecipients(user: AuthUser, leadIds: string[], reportRecipientIds: string[] = []) {
+  private async resolveRecipients(user: AuthUser, leadIds: string[], reportRecipientIds: string[] = [], contactIds: string[] = []) {
     const ids = [...new Set(leadIds)];
     const reportIds = [...new Set(reportRecipientIds)];
-    if (ids.length + reportIds.length === 0) throw new ApiError("Select at least one recipient.", STATUS_CODES.BAD_REQUEST);
-    if (ids.length + reportIds.length > MAX_CUSTOMER_RECIPIENTS) throw new ApiError(`At most ${MAX_CUSTOMER_RECIPIENTS} recipients per message.`, STATUS_CODES.BAD_REQUEST);
+    const privateIds = [...new Set(contactIds)];
+    if (ids.length + reportIds.length + privateIds.length === 0) throw new ApiError("Select at least one recipient.", STATUS_CODES.BAD_REQUEST);
+    if (ids.length + reportIds.length + privateIds.length > MAX_CUSTOMER_RECIPIENTS) throw new ApiError(`At most ${MAX_CUSTOMER_RECIPIENTS} recipients per message.`, STATUS_CODES.BAD_REQUEST);
     const scope = await this.scope(user);
     const leads = await this.db.lead.findMany({ where: { AND: [scope as never, { id: { in: ids } }] }, select: { id: true, firstName: true, lastName: true, mobile: true } });
     if (leads.length !== ids.length) throw new ApiError("Some selected contacts are not available to you.", STATUS_CODES.FORBIDDEN);
@@ -202,6 +205,9 @@ export class CustomerMessageService {
     // A number typed into the daily report list is only a CRM contact's number by coincidence: a Manager may message only their own team's numbers (Admin: any).
     const outside = await recipientRefusal(user, reportRows.map((r) => r.phone), this.db);
     if (outside) throw new ApiError(outside, STATUS_CODES.FORBIDDEN);
+    // the sender\'s OWN private recipients: owner-only (someone else\'s id is "not available"), and any valid number is allowed - that is what they are for
+    const privateRows = privateIds.length > 0 ? await this.db.customerMessageContact.findMany({ where: { id: { in: privateIds }, ownerId: user.id }, select: { id: true, name: true, phone: true } }) : [];
+    if (privateRows.length !== privateIds.length) throw new ApiError("Some selected contacts are not available to you.", STATUS_CODES.FORBIDDEN);
     const byPhone = new Map<string, { leadId: string | null; name: string; phone: string }>();
     const invalid: string[] = [];
     for (const l of leads) {
@@ -215,6 +221,10 @@ export class CustomerMessageService {
       const name = r.name?.trim() || r.phone;
       if (!isValidRecipient(r.phone)) invalid.push(name);
       else if (!byPhone.has(r.phone)) byPhone.set(r.phone, { leadId: null, name, phone: r.phone });
+    }
+    for (const r of privateRows) {
+      if (!isValidRecipient(r.phone)) invalid.push(r.name);
+      else if (!byPhone.has(r.phone)) byPhone.set(r.phone, { leadId: null, name: r.name, phone: r.phone });
     }
     if (invalid.length > 0) throw new ApiError(`These contacts have no valid WhatsApp number: ${invalid.join(", ")}.`, STATUS_CODES.BAD_REQUEST);
     return [...byPhone.values()];
@@ -235,7 +245,7 @@ export class CustomerMessageService {
     const fields = fieldsForTemplate(t);
     const resolved = resolveValues(fields, input.values);
     if (!resolved.ok) throw new ApiError(resolved.errors[0]!, STATUS_CODES.BAD_REQUEST);
-    const recipients = await this.resolveRecipients(user, input.leadIds, input.reportRecipientIds);
+    const recipients = await this.resolveRecipients(user, input.leadIds, input.reportRecipientIds, input.contactIds);
 
     const now = this.now();
     let scheduledFor: Date | null = null;
@@ -290,7 +300,9 @@ export class CustomerMessageService {
     const { params, paramNames } = payloadParams(values);
     // The creator's rights are checked again at send time (a scheduled batch may be days old): a number that is no longer in a Manager's team, or the Shopify Summary, is never sent.
     const creator = await this.db.user.findUnique({ where: { id: batch.createdById }, select: { id: true, role: true } });
-    const outside = creator ? new Set(await outOfTeamPhones(creator, queued.map((q) => q.phone), this.db)) : new Set(queued.map((q) => normalizeMobile(q.phone) ?? q.phone));
+    // allowed at send time: the creator's team, or a number still in the creator's OWN private saved recipients (removing it before the time cancels the send for that number)
+    const own = creator ? new Set((await this.db.customerMessageContact.findMany({ where: { ownerId: creator.id, phone: { in: queued.map((q) => q.phone) } }, select: { phone: true } })).map((c) => c.phone)) : new Set<string>();
+    const outside = creator ? new Set((await outOfTeamPhones(creator, queued.map((q) => q.phone), this.db)).filter((p) => !own.has(p))) : new Set(queued.map((q) => normalizeMobile(q.phone) ?? q.phone));
     const summaryBlocked = !creator || (!seesCompanyFigures(creator.role) && isShopifySummaryTemplate({ name: batch.templateName, variables: (batch.templateSnapshot as { variables?: unknown } | null)?.variables ?? [] }));
     const templateNow = () => (batch.templateId ? this.db.whatsAppTemplate.findUnique({ where: { id: batch.templateId }, select: { name: true, language: true, status: true, provider: true, body: true, variables: true, category: true, components: true } }) : Promise.resolve(null));
 

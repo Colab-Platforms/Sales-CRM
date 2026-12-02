@@ -16,7 +16,8 @@ import { publicMessage } from "../../utils/publicErrors.js";
 // The Daily Report's own recipient list (ReportRecipient) is only READ here, so those people can also be selected. It is deliberately not used to store contacts: every enabled entry on it receives the
 // daily report, saving the report settings deletes entries that are not on the form, and it holds at most 10.
 //
-// Visibility is the CRM's own lead scope (Admin: all; Manager: their team). Adding and saving contacts is for Admin and Manager (a Manager's new contact joins THEIR team, so they can see and message it);
+// Visibility is the CRM's own lead scope (Admin: all; Manager: their team). A Manager never creates or changes a CRM lead from here: a number that matches a lead of THEIR team is reused; every other number (new, another team's lead,
+// unassigned) is kept as that Manager's PRIVATE recipient (CustomerMessageContact) with one identical answer, and no one else can list, select or send to it;
 // removing a contact from the shared list stays Admin only. "Previously messaged" is the same lead scope applied to who has already been sent a Customer Message - never anyone outside the caller's team.
 
 /** The segment is found by this fixed id first, so renaming it on the Segments page never loses the saved list. */
@@ -28,6 +29,7 @@ const PREVIOUS_PAGE = 300;
 const PREVIOUS_MAX_PAGES = 10;
 
 export interface SavedContact { id: string; name: string; phone: string }
+export interface PrivateContact { id: string; name: string; phone: string }
 export interface ReportContact { id: string; name: string; phone: string; dailyReportEnabled: boolean }
 
 export const fullName = (l: { firstName: string; lastName: string | null }): string => `${l.firstName} ${l.lastName ?? ""}`.trim();
@@ -121,7 +123,10 @@ export class CustomerContactService {
       .filter((r) => isValidRecipient(r.phone))
       .filter((r) => !term || (r.name ?? "").toLowerCase().includes(lower) || (digits.length >= 3 && r.phone.includes(digits)))
       .map((r) => ({ id: r.id, name: r.name?.trim() || r.phone, phone: r.phone, dailyReportEnabled: r.enabled }));
-    return { contacts, total, truncated: total > SAVED_CONTACTS_LIMIT, reportRecipients };
+    // the caller's OWN private recipients (never anyone else's): numbers they chose to message that are not in their team
+    const privateContacts: PrivateContact[] = (await this.db.customerMessageContact.findMany({ where: { ownerId: user.id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: SAVED_CONTACTS_LIMIT, select: { id: true, name: true, phone: true } }))
+      .filter((c) => !term || c.name.toLowerCase().includes(lower) || (digits.length >= 3 && c.phone.includes(digits)));
+    return { contacts, total, truncated: total > SAVED_CONTACTS_LIMIT, reportRecipients, privateContacts };
   }
 
   /**
@@ -162,7 +167,7 @@ export class CustomerContactService {
    *   - otherwise                                            -> a new CRM lead is created (unassigned) and saved.
    * A per-number advisory lock makes two simultaneous adds of one number take turns.
    */
-  async add(user: AuthUser, input: { name: string; phone: string }): Promise<{ outcome: "CREATED" | "SAVED_EXISTING"; contact: SavedContact }> {
+  async add(user: AuthUser, input: { name: string; phone: string }): Promise<{ outcome: "CREATED" | "SAVED_EXISTING" | "SAVED_PRIVATE"; contact: SavedContact }> {
     this.assertCanSave(user);
     const name = input.name.trim().replace(/\s+/g, " ");
     if (!name) throw new ApiError("Enter the contact's name.", STATUS_CODES.BAD_REQUEST);
@@ -176,11 +181,13 @@ export class CustomerContactService {
       const segmentId = await this.ensureSegment(db, user.id);
       const variants = phoneVariants(phone);
       const matches = await db.lead.findMany({ where: { OR: [{ normalizedMobile: { in: variants } }, { mobile: { in: variants } }] }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true, firstName: true, lastName: true, segments: { where: { segmentId }, select: { segmentId: true } } } });
-      // An Admin sees every lead. A Manager only matches within their own team: a number that exists only OUTSIDE it is refused without naming whose it is.
+      // An Admin sees every lead. A Manager only matches within their own team: a number that exists only OUTSIDE it is treated like any other non-team number (kept privately, below) and never named.
       const isAdmin = user.role === Role.ADMIN;
       const visibleIds = isAdmin || matches.length === 0 ? null : new Set((await db.lead.findMany({ where: { AND: [(await this.scope(user)) as never, { id: { in: matches.map((m) => m.id) } }] }, select: { id: true } })).map((l) => l.id));
       const visible = visibleIds ? matches.filter((m) => visibleIds.has(m.id)) : matches;
-      if (matches.length > 0 && visible.length === 0) throw new ApiError("This number is already in the CRM outside your team, so it cannot be added here.", STATUS_CODES.FORBIDDEN);
+      // A Manager NEVER creates or changes a CRM lead here. Every number that is not already one of THEIR team's contacts - brand new, another team's lead, an unassigned record - is kept as their private Customer Message
+      // recipient, and answers exactly the same way, so the answer cannot reveal whether the number exists elsewhere in the CRM. (Only a number that matches a lead they may already see is reused, below.)
+      if (!isAdmin && visible.length === 0) return this.keepPrivately(db, user, name, phone);
       const saved = visible.find((m) => m.segments.length > 0);
       if (saved) throw new ApiError(`This number is already a saved contact: ${fullName(saved)} (${phone}).`, STATUS_CODES.CONFLICT);
       const existing = visible[0];
@@ -188,17 +195,31 @@ export class CustomerContactService {
         await db.leadSegment.createMany({ data: [{ leadId: existing.id, segmentId, addedById: user.id }], skipDuplicates: true });
         return { outcome: "SAVED_EXISTING" as const, contact: { id: existing.id, name: fullName(existing), phone } };
       }
-      // A Manager's new contact joins THEIR team (the oldest group they run), so it is inside their own lead scope: they can see, select and message it. Without a group it would belong to nobody they can see.
-      const team = isAdmin ? null : await db.group.findFirst({ where: { managerId: user.id }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], select: { id: true } });
-      if (!isAdmin && !team) throw new ApiError("You do not run a group yet, so a new contact cannot be added to your team. Ask an Admin to set up your group.", STATUS_CODES.BAD_REQUEST);
+      // Admin only from here: a new CRM contact (unassigned), exactly as before
       const space = name.indexOf(" ");
       const firstName = space > 0 ? name.slice(0, space) : name;
       const lastName = space > 0 ? name.slice(space + 1) : null;
-      const lead = await db.lead.create({ data: { leadNumber: generateLeadNumber(), firstName, lastName, mobile: phone, normalizedMobile: phone, ...(team ? { groupId: team.id, assignedManagerId: user.id } : {}) }, select: { id: true } });
+      const lead = await db.lead.create({ data: { leadNumber: generateLeadNumber(), firstName, lastName, mobile: phone, normalizedMobile: phone }, select: { id: true } });
       await db.activity.create({ data: { leadId: lead.id, actorId: user.id, type: ActivityType.LEAD_CREATED, title: "Lead created", description: "Added as a saved contact from Customer Message" } });
       await db.leadSegment.create({ data: { leadId: lead.id, segmentId, addedById: user.id } });
       return { outcome: "CREATED" as const, contact: { id: lead.id, name, phone } };
     });
+  }
+
+  /** The Manager's private recipient for this number (one per owner and number: a second add of the same number is refused, naming only their own saved entry). A Manager only - an Admin adds real CRM contacts. */
+  private async keepPrivately(db: DbClient, user: AuthUser, name: string, phone: string): Promise<{ outcome: "SAVED_PRIVATE"; contact: SavedContact }> {
+    if (user.role !== Role.MANAGER) throw new ApiError("This number is already in the CRM outside your access, so it cannot be added here.", STATUS_CODES.FORBIDDEN);
+    const mine = await db.customerMessageContact.findUnique({ where: { ownerId_phone: { ownerId: user.id, phone } }, select: { name: true } });
+    if (mine) throw new ApiError(`This number is already in your saved contacts: ${mine.name} (${phone}).`, STATUS_CODES.CONFLICT);
+    const made = await db.customerMessageContact.create({ data: { ownerId: user.id, name, phone }, select: { id: true } });
+    return { outcome: "SAVED_PRIVATE" as const, contact: { id: made.id, name, phone } };
+  }
+
+  /** Remove one of the caller's OWN private recipients. Someone else's id is simply "not found". */
+  async removePrivate(user: AuthUser, id: string): Promise<{ removed: true }> {
+    const gone = await this.db.customerMessageContact.deleteMany({ where: { id, ownerId: user.id } });
+    if (gone.count === 0) throw new ApiError("This contact is not in your saved contacts.", STATUS_CODES.NOT_FOUND);
+    return { removed: true };
   }
 
   /** Save an existing CRM contact (picked from the CRM search) to the list. Never creates a record; saving twice is harmless. */
