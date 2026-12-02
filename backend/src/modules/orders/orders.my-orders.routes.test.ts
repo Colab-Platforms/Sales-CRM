@@ -8,6 +8,8 @@ import { Role } from "../../../generated/prisma/enums.js";
 // A throwaway secret for signing test tokens (set before the modules that read it are loaded).
 process.env.JWT_SECRET ||= "throwaway-test-secret";
 const { signToken } = await import("../../lib/jwt.js");
+const { setUserStatusLookup } = await import("../../middlewares/auth.js");
+setUserStatusLookup(async () => "ACTIVE"); // no database in unit tests
 const { default: router, MY_ORDERS_ROLES } = await import("./orders.routes.js");
 const { default: OrdersService } = await import("./orders.service.js");
 

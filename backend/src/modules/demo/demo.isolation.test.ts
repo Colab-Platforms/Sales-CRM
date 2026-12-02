@@ -13,7 +13,8 @@ const { createDemoRouter } = await import("./demo.routes.js");
 const { clearDemoSessions, signDemoToken, verifyDemoToken } = await import("./demo.session.js");
 const { buildDemoWorld } = await import("./demo.data.js");
 const { verifyToken, signToken } = await import("../../lib/jwt.js");
-const { requireAuth } = await import("../../middlewares/auth.js");
+const { requireAuth, setUserStatusLookup } = await import("../../middlewares/auth.js");
+setUserStatusLookup(async () => "ACTIVE");
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sources = readdirSync(here).filter((f) => f.endsWith(".ts") && !f.includes(".test."));

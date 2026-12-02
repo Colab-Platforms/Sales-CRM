@@ -9,7 +9,8 @@ import { LIVE_ORDER_SYNC_ROLES, canViewAllOrders } from "./orders.filters.js";
 import { ApiError } from "@/utils/apiError.js";
 
 process.env.JWT_SECRET ||= "throwaway-test-secret"; // the auth module refuses to load without one
-const { requireAuth, requireRole } = await import("@/middlewares/auth.js");
+const { requireAuth, requireRole, setUserStatusLookup } = await import("@/middlewares/auth.js");
+setUserStatusLookup(async () => "ACTIVE");
 
 const user = (role: Role) => ({ id: "u1", role, username: "x" }) as never;
 function service(sync: (...a: unknown[]) => Promise<unknown>) {

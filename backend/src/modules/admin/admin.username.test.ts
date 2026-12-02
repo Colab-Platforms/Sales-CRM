@@ -8,6 +8,8 @@ import { validateUpdateManagerSchema, validateUpdateSalespersonSchema } from "./
 
 process.env.JWT_SECRET ||= "throwaway-test-secret";
 const { signToken } = await import("../../lib/jwt.js");
+const { setUserStatusLookup } = await import("../../middlewares/auth.js");
+setUserStatusLookup(async () => "ACTIVE"); // no database in unit tests
 const { default: router } = await import("./admin.routes.js");
 
 describe("update username: validation (same rules as account creation)", () => {
