@@ -192,9 +192,7 @@ class IncentivesService {
       });
       const delivered = mine.filter((o) => o.status === OrderStatus.DELIVERED).length;
       const inTransit = mine.filter((o) => o.status === OrderStatus.SHIPPED || o.status === OrderStatus.OUT_FOR_DELIVERY).length;
-      out.set(
-        userId,
-        evaluateMonth({
+      const result = evaluateMonth({
           month,
           today,
           days: dayInputs,
@@ -213,8 +211,9 @@ class IncentivesService {
               : { delivered, returned: returnedIds.length, inTransit, notDispatched: mine.length - delivered - inTransit }),
           },
           policy,
-        }),
-      );
+      });
+      // The order list rides along only for a single salesperson's month (the detail view), never in the all-salespeople overview.
+      out.set(userId, byTag && userIds.length === 1 ? { ...result, orderRows: byTag.rows } : result);
     }
     return out;
   }

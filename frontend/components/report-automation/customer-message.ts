@@ -71,17 +71,20 @@ export function renderLocal(body: string, values: Record<string, string>): strin
 
 // ------------------------------------------------------------------------------------------------ recipients
 
-/** One selected recipient: a CRM contact ("lead") or a person from the sender's own daily report list ("report"). */
-export interface SelectedRecipient { key: string; id: string; name: string; phone: string; kind: "lead" | "report" }
+/** One selected recipient: a CRM contact ("lead"), a person from the sender's own daily report list ("report"), or one of the sender's own private saved contacts ("contact"). */
+export interface SelectedRecipient { key: string; id: string; name: string; phone: string; kind: "lead" | "report" | "contact" }
 
-export const asRecipient = (kind: "lead" | "report", c: { id: string; name: string; phone: string }): SelectedRecipient => ({ key: `${kind}:${c.id}`, id: c.id, name: c.name, phone: c.phone, kind });
+export const asRecipient = (kind: "lead" | "report" | "contact", c: { id: string; name: string; phone: string }): SelectedRecipient => ({ key: `${kind}:${c.id}`, id: c.id, name: c.name, phone: c.phone, kind });
 
 /** Ticking / unticking. One entry per phone number: the same person reached through both lists is selected once (and gets one message). */
 export function toggleRecipient(selected: SelectedRecipient[], next: SelectedRecipient): SelectedRecipient[] {
   return selected.some((s) => s.phone === next.phone) ? selected.filter((s) => s.phone !== next.phone) : [...selected, next];
 }
 
-export const recipientIds = (selected: SelectedRecipient[]) => ({ leadIds: selected.filter((s) => s.kind === "lead").map((s) => s.id), reportRecipientIds: selected.filter((s) => s.kind === "report").map((s) => s.id) });
+export const recipientIds = (selected: SelectedRecipient[]) => {
+  const contactIds = selected.filter((s) => s.kind === "contact").map((s) => s.id);
+  return { leadIds: selected.filter((s) => s.kind === "lead").map((s) => s.id), reportRecipientIds: selected.filter((s) => s.kind === "report").map((s) => s.id), ...(contactIds.length > 0 ? { contactIds } : {}) };
+};
 
 /** The instant check shown while typing in Add Contact; the server applies the full rules and the duplicate check. */
 export function contactFormProblem(name: string, phone: string): string | null {

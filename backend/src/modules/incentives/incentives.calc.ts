@@ -126,7 +126,19 @@ export interface SlabView {
   achieved: boolean;
 }
 
+/** One order behind the Prepaid / Delivery / Orders figures (a single salesperson's month only). */
+export interface OrderRow {
+  number: string;
+  date: string;
+  customer: string | null;
+  total: number;
+  mode: "COD" | "PREPAID" | null;
+  status: string;
+}
+
 export interface MonthResult {
+  /** The tagged orders the order-based conditions were counted from. Only set when one salesperson is calculated. */
+  orderRows?: OrderRow[];
   month: string;
   isCurrentMonth: boolean;
   revenue: number;
@@ -142,6 +154,8 @@ export interface MonthResult {
   status: MonthStatus;
   statusReason: string;
   daily: DailyRow[];
+  /** The daily targets, so the app can show which days count. */
+  targets?: { netLoginMinutes: number; dailyCalls: number };
   totals: { presentDays: number; loginDays: number; callDays: number; calls: number; orders: number; netLoginMinutes: number };
 }
 
@@ -363,6 +377,7 @@ export function evaluateMonth(i: MonthInput): MonthResult {
     status,
     statusReason,
     daily,
+    targets: { netLoginMinutes: p.minNetLoginMinutes, dailyCalls: p.minDailyCalls },
     totals: { presentDays, loginDays, callDays, calls: totalCalls, orders: totalOrdersByDay, netLoginMinutes },
   };
 }

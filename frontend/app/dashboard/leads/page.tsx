@@ -36,8 +36,11 @@ function LeadsPageContent() {
   // bumped by "Clear Filters" so the filter inputs (which keep their own typing state) start empty again
   const [resetKey, setResetKey] = useState(0);
   // the Segments page links here with ?segmentId=...
-  const initialSegment = useSearchParams().get("segmentId") ?? undefined;
-  const [filters, setFilters] = useState<LeadFilterState>(initialSegment ? { segmentId: initialSegment } : {});
+  const searchParams = useSearchParams();
+  const initialSegment = searchParams.get("segmentId") ?? undefined;
+  // the dashboard's "All Leads / Pending for Calling" card links here with ?workingStatus=NEW (the server still only ever returns the caller's own leads)
+  const initialStatus = searchParams.get("workingStatus") === "NEW" ? "NEW" : undefined;
+  const [filters, setFilters] = useState<LeadFilterState>(initialSegment ? { segmentId: initialSegment } : initialStatus ? { workingStatus: initialStatus } : {});
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [assignManagerOpen, setAssignManagerOpen] = useState(false);
   const [assignSalespersonOpen, setAssignSalespersonOpen] = useState(false);
