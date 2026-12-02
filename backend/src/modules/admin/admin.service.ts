@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma.js";
 import { hashPassword } from "@/lib/password.js";
 import { ApiError } from "@/utils/apiError.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
+import { logger } from "@/utils/logger.js";
 import { Role, UserStatus, GroupStatus } from "../../../generated/prisma/enums.js";
 import type {
   CreateManagerBody,
@@ -58,9 +59,66 @@ class AdminService {
     return toPublicUser(manager);
   }
 
+  /**
+   * Soft delete (Admin only, route-gated). Per user: status DELETED + deleted_at, username rewritten to deleted_<id8>_<original> (frees the name, unique by id), email and password cleared, every refresh token revoked.
+   * The row and all its foreign keys stay, so leads, orders, calls, messages and reports keep their history. Protected users are refused up front with a reason and never touch the database;
+   * everyone else is deleted in ONE transaction, so a database failure deletes nobody.
+   */
+  async deleteUsers(actorId: string, ids: string[]) {
+    const unique = [...new Set(ids)];
+    const refused: Array<{ id: string; name: string | null; role: string | null; reason: string }> = [];
+    const deleted: Array<{ id: string; name: string; role: string }> = [];
+    await prisma.$transaction(
+      async (tx) => {
+        const users = await tx.user.findMany({ where: { id: { in: unique } }, select: { id: true, name: true, username: true, role: true, status: true } });
+        const byId = new Map(users.map((u) => [u.id, u]));
+        let eligible: typeof users = [];
+        for (const id of unique) {
+          const u = byId.get(id);
+          if (!u) refused.push({ id, name: null, role: null, reason: "User not found" });
+          else if (u.status === UserStatus.DELETED) refused.push({ id, name: u.name, role: u.role, reason: "Already deleted" });
+          else if (u.id === actorId) refused.push({ id, name: u.name, role: u.role, reason: "You cannot delete your own account" });
+          else eligible.push(u);
+        }
+        const refuse = (u: (typeof users)[number], reason: string) => refused.push({ id: u.id, name: u.name, role: u.role, reason });
+
+        const activeAdmins = await tx.user.count({ where: { role: Role.ADMIN, status: UserStatus.ACTIVE } });
+        const adminTargets = eligible.filter((u) => u.role === Role.ADMIN && u.status === UserStatus.ACTIVE);
+        if (adminTargets.length > 0 && activeAdmins - adminTargets.length < 1) {
+          for (const u of adminTargets) refuse(u, "Cannot delete the last active Admin");
+          eligible = eligible.filter((u) => !adminTargets.includes(u));
+        }
+
+        // A Manager with an active team is refused unless the whole team is being deleted in this same request.
+        const going = new Set(eligible.map((u) => u.id));
+        for (const u of eligible.filter((x) => x.role === Role.MANAGER)) {
+          const reports = await tx.user.findMany({ where: { reportingManagerId: u.id, status: UserStatus.ACTIVE }, select: { id: true } });
+          const members = await tx.groupMember.findMany({ where: { isActive: true, group: { managerId: u.id, status: GroupStatus.ACTIVE }, user: { status: UserStatus.ACTIVE } }, select: { userId: true } });
+          const team = new Set([...reports.map((r) => r.id), ...members.map((m) => m.userId)]);
+          team.delete(u.id);
+          if ([...team].some((id) => !going.has(id))) {
+            refuse(u, "Has active team members or direct reports. Reassign their team first");
+            going.delete(u.id);
+          }
+        }
+        eligible = eligible.filter((u) => going.has(u.id));
+
+        const now = new Date();
+        for (const u of eligible) {
+          await tx.user.update({ where: { id: u.id }, data: { status: UserStatus.DELETED, deletedAt: now, username: `deleted_${u.id.slice(0, 8)}_${u.username}`.slice(0, 50), email: null, passwordHash: null } });
+          await tx.refreshToken.updateMany({ where: { userId: u.id, revokedAt: null }, data: { revokedAt: now } });
+          deleted.push({ id: u.id, name: u.name, role: u.role });
+        }
+      },
+      { timeout: 30000 },
+    );
+    logger.info(`[admin] users soft-deleted by ${actorId}: deleted=${deleted.map((d) => d.id).join(",") || "-"} refused=${refused.length}`);
+    return { deleted, refused };
+  }
+
   async listManagers() {
     const managers = await prisma.user.findMany({
-      where: { role: Role.MANAGER },
+      where: { role: Role.MANAGER, status: { not: UserStatus.DELETED } },
       orderBy: { createdAt: "desc" },
     });
     return managers.map(toPublicUser);
@@ -68,7 +126,7 @@ class AdminService {
 
   private async getManagerOrThrow(id: string) {
     const manager = await prisma.user.findUnique({ where: { id } });
-    if (!manager || manager.role !== Role.MANAGER) {
+    if (!manager || manager.role !== Role.MANAGER || manager.status === UserStatus.DELETED) {
       throw new ApiError("Manager not found", STATUS_CODES.NOT_FOUND);
     }
     return manager;
@@ -156,7 +214,7 @@ class AdminService {
 
   async listSalespersons() {
     const salespersons = await prisma.user.findMany({
-      where: { role: Role.SALESPERSON },
+      where: { role: Role.SALESPERSON, status: { not: UserStatus.DELETED } },
       include: { reportingManager: { select: { id: true, name: true, username: true } } },
       orderBy: { createdAt: "desc" },
     });
@@ -166,7 +224,7 @@ class AdminService {
 
   private async getSalespersonOrThrow(id: string) {
     const salesperson = await prisma.user.findUnique({ where: { id } });
-    if (!salesperson || salesperson.role !== Role.SALESPERSON) {
+    if (!salesperson || salesperson.role !== Role.SALESPERSON || salesperson.status === UserStatus.DELETED) {
       throw new ApiError("Salesperson not found", STATUS_CODES.NOT_FOUND);
     }
     return salesperson;
@@ -282,14 +340,14 @@ class AdminService {
   }
 
   async listAdmins() {
-    const admins = await prisma.user.findMany({ where: { role: Role.ADMIN }, orderBy: { createdAt: "desc" } });
+    const admins = await prisma.user.findMany({ where: { role: Role.ADMIN, status: { not: UserStatus.DELETED } }, orderBy: { createdAt: "desc" } });
     return admins.map((a) => ({ ...toPublicUser(a), email: a.email }));
   }
 
   // Password reset for HR and ADMIN accounts (route is ADMIN-only). The role is checked so this can't be used on any other account by id.
   private async resetPasswordForRole(id: string, password: string, role: Role, label: string) {
     const target = await prisma.user.findUnique({ where: { id } });
-    if (!target || target.role !== role) throw new ApiError(`${label} not found`, STATUS_CODES.NOT_FOUND);
+    if (!target || target.role !== role || target.status === UserStatus.DELETED) throw new ApiError(`${label} not found`, STATUS_CODES.NOT_FOUND);
     const passwordHash = await hashPassword(password);
     const updated = await prisma.user.update({ where: { id }, data: { passwordHash } });
     return { ...toPublicUser(updated), email: updated.email };
@@ -305,7 +363,7 @@ class AdminService {
 
   async listHr() {
     const hrUsers = await prisma.user.findMany({
-      where: { role: Role.HR },
+      where: { role: Role.HR, status: { not: UserStatus.DELETED } },
       orderBy: { createdAt: "desc" },
     });
     return hrUsers.map(toPublicUser);
@@ -331,13 +389,13 @@ class AdminService {
   }
 
   async listRecruiters() {
-    const recruiters = await prisma.user.findMany({ where: { role: Role.RECRUITER }, orderBy: { createdAt: "desc" } });
+    const recruiters = await prisma.user.findMany({ where: { role: Role.RECRUITER, status: { not: UserStatus.DELETED } }, orderBy: { createdAt: "desc" } });
     return recruiters.map(toPublicUser);
   }
 
   private async getRecruiterOrThrow(id: string) {
     const recruiter = await prisma.user.findUnique({ where: { id } });
-    if (!recruiter || recruiter.role !== Role.RECRUITER) throw new ApiError("Recruiter not found", STATUS_CODES.NOT_FOUND);
+    if (!recruiter || recruiter.role !== Role.RECRUITER || recruiter.status === UserStatus.DELETED) throw new ApiError("Recruiter not found", STATUS_CODES.NOT_FOUND);
     return recruiter;
   }
 
@@ -394,7 +452,7 @@ class AdminService {
       include: {
         manager: { select: { id: true, name: true, username: true } },
         members: {
-          where: { isActive: true },
+          where: { isActive: true, user: { status: { not: UserStatus.DELETED } } },
           include: { user: { select: { id: true, name: true, username: true, phone: true, status: true } } },
         },
       },
@@ -410,7 +468,7 @@ class AdminService {
       include: {
         manager: { select: { id: true, name: true, username: true } },
         members: {
-          where: { isActive: true },
+          where: { isActive: true, user: { status: { not: UserStatus.DELETED } } },
           include: { user: { select: { id: true, name: true, username: true, phone: true, status: true } } },
         },
       },
