@@ -83,7 +83,10 @@ function fakeWhatsApp() {
 
 async function world(tx: Prisma.TransactionClient, start = T_1815) {
   const admin = await tx.user.create({ data: { name: "Admin", username: `a-${uid()}`, role: Role.ADMIN } });
-  const manager = await tx.user.create({ data: { name: "Manager", username: `m-${uid()}`, role: Role.MANAGER } });
+  // a Manager's list holds only their team's numbers: A is their own number, B a customer of their group
+  const manager = await tx.user.create({ data: { name: "Manager", username: `m-${uid()}`, role: Role.MANAGER, phone: A } });
+  const teamGroup = await tx.group.create({ data: { name: `g-${uid()}`, managerId: manager.id } });
+  await tx.lead.create({ data: { leadNumber: `L-${uid()}`.slice(0, 20), firstName: "Team", lastName: "Customer", mobile: B, normalizedMobile: B, groupId: teamGroup.id } });
   const clock = { now: new Date(start) };
   const wa = fakeWhatsApp();
   const mk = () => new ReportAutomationService(tx, { now: () => clock.now, sources, send: wa.send, sendDocument: wa.sendDocument, sendDetail: wa.sendDetail, windowOpen: wa.windowOpen });
