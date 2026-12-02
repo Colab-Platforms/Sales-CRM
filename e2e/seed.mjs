@@ -20,5 +20,8 @@ for (const role of ROLES) {
   const username = `e2e_${role.toLowerCase()}`;
   await prisma.user.upsert({ where: { username }, update: { passwordHash, role, status: "ACTIVE" }, create: { username, name: `E2E ${role}`, role, passwordHash } });
 }
+// The e2e salesperson reports to the e2e manager, so manager-scoped screens (tickets, team) have something to show.
+const manager = await prisma.user.findUniqueOrThrow({ where: { username: "e2e_manager" }, select: { id: true } });
+await prisma.user.update({ where: { username: "e2e_salesperson" }, data: { reportingManagerId: manager.id } });
 await prisma.$disconnect();
 console.log(`e2e: ${ROLES.length} accounts ready`);
