@@ -109,7 +109,7 @@ function TemplatesPanel() {
 const SAVED_KEY = ["customer-message", "saved-contacts"] as const;
 const useSavedContacts = (search: string) => useQuery({ queryKey: [...SAVED_KEY, search], queryFn: () => customerMessageApi.savedContacts(search), staleTime: 15_000 });
 
-function AddContactDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+function AddContactDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (o: boolean) => void; onAdded?: (contact: { id: string; name: string; phone: string }) => void }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -118,6 +118,7 @@ function AddContactDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
     onSuccess: ({ message, result }) => {
       toast.success(result.outcome === "CREATED" ? `Contact added: ${result.contact.name} (${result.contact.phone})` : message);
       void queryClient.invalidateQueries({ queryKey: ["customer-message"] });
+      onAdded?.(result.contact);
       setName(""); setPhone(""); onOpenChange(false);
     },
   });
@@ -144,7 +145,9 @@ function AddContactDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
 }
 
 function SavedContactsPanel() {
-  const isAdmin = useAuthStore((s) => s.user?.role) === "ADMIN";
+  const role = useAuthStore((s) => s.user?.role);
+  const isAdmin = role === "ADMIN";
+  const canAdd = isAdmin || role === "MANAGER"; // a Manager adds contacts to THEIR team; only an Admin removes from the shared list
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
@@ -159,11 +162,11 @@ function SavedContactsPanel() {
     <Card data-testid="cm-saved-contacts">
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
         <CardTitle>Saved contacts{data ? <span className="ml-2 text-sm font-normal text-muted-foreground">{data.total}</span> : null}</CardTitle>
-        {isAdmin ? <Button size="sm" onClick={() => setAdding(true)} data-testid="cm-add-contact"><UserPlus />Add Contact</Button> : null}
+        {canAdd ? <Button size="sm" onClick={() => setAdding(true)} data-testid="cm-add-contact"><UserPlus />Add Contact</Button> : null}
       </CardHeader>
       <CardContent className="space-y-2">
         <div className="relative max-w-sm"><Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" /><Input aria-label="Search saved contacts" className="pl-8" placeholder="Search by name or phone" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
-        {!isAdmin ? <p className="text-xs text-muted-foreground">You see the saved contacts within your team. An Admin adds and removes them.</p> : null}
+        {!isAdmin ? <p className="text-xs text-muted-foreground">You see the saved contacts within your team. A contact you add joins your team; an Admin removes saved contacts.</p> : null}
         {saved.isError ? <p role="alert" className="text-sm text-destructive">{getErrorMessage(saved.error, "Could not load saved contacts.")}</p> : null}
         <div className="max-h-72 overflow-auto rounded-md border">
           <Table>
@@ -188,7 +191,7 @@ function SavedContactsPanel() {
         </div>
         {data?.truncated ? <p className="text-xs text-muted-foreground">Showing the newest {data.contacts.length} of {data.total}. Search to find others.</p> : null}
       </CardContent>
-      {isAdmin ? <AddContactDialog open={adding} onOpenChange={setAdding} /> : null}
+      {canAdd ? <AddContactDialog open={adding} onOpenChange={setAdding} /> : null}
     </Card>
   );
 }
@@ -196,11 +199,14 @@ function SavedContactsPanel() {
 // ------------------------------------------------------------------------------------------------ 3. compose and send
 
 function RecipientPicker({ selected, onChange }: { selected: SelectedRecipient[]; onChange: (next: SelectedRecipient[]) => void }) {
-  const isAdmin = useAuthStore((s) => s.user?.role) === "ADMIN";
+  const role = useAuthStore((s) => s.user?.role);
+  const canSave = role === "ADMIN" || role === "MANAGER";
+  const [adding, setAdding] = useState(false);
   const queryClient = useQueryClient();
-  const [source, setSource] = useState<"saved" | "crm">("saved");
+  const [source, setSource] = useState<"saved" | "previous" | "crm">("saved");
   const [search, setSearch] = useState("");
   const saved = useSavedContacts(source === "saved" ? search : "");
+  const previous = useQuery({ queryKey: ["customer-message", "previous-contacts", search], queryFn: () => customerMessageApi.previousContacts(search), staleTime: 15_000, enabled: source === "previous" });
   const crm = useQuery({ queryKey: ["customer-message", "contacts", search], queryFn: () => customerMessageApi.contacts(search), staleTime: 15_000, enabled: source === "crm" });
   const save = useMutation({
     mutationFn: (leadId: string) => customerMessageApi.saveExistingContact(leadId),
@@ -209,33 +215,34 @@ function RecipientPicker({ selected, onChange }: { selected: SelectedRecipient[]
   });
   const phones = new Set(selected.map((s) => s.phone));
   const savedIds = new Set((saved.data?.contacts ?? []).map((c) => c.id));
-  const rows: SelectedRecipient[] = source === "crm" ? (crm.data ?? []).map((c) => asRecipient("lead", c)) : [...(saved.data?.contacts ?? []).map((c) => asRecipient("lead", c)), ...(saved.data?.reportRecipients ?? []).map((r) => asRecipient("report", r))];
-  const loading = source === "crm" ? crm.isPending : saved.isPending;
+  const rows: SelectedRecipient[] = source === "crm" ? (crm.data ?? []).map((c) => asRecipient("lead", c)) : source === "previous" ? (previous.data ?? []).map((c) => asRecipient("lead", c)) : [...(saved.data?.contacts ?? []).map((c) => asRecipient("lead", c)), ...(saved.data?.reportRecipients ?? []).map((r) => asRecipient("report", r))];
+  const loading = source === "crm" ? crm.isPending : source === "previous" ? previous.isPending : saved.isPending;
   const selectAll = () => onChange(rows.reduce((acc, r) => (acc.some((s) => s.phone === r.phone) ? acc : [...acc, r]), selected));
   return (
     <div className="grid gap-3 md:grid-cols-2" data-testid="cm-recipients">
       <div className="space-y-2">
         <div role="tablist" aria-label="Contact source" className="inline-flex rounded-md border p-0.5">
-          {([["saved", "Saved contacts"], ["crm", "All CRM contacts"]] as const).map(([id, label]) => (
+          {([["saved", "Saved contacts"], ["previous", "Previously messaged"], ["crm", "All CRM contacts"]] as const).map(([id, label]) => (
             <button key={id} type="button" role="tab" aria-selected={source === id} onClick={() => setSource(id)} data-testid={`cm-source-${id}`} className={cn("rounded px-3 py-1 text-xs font-medium", source === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>{label}</button>
           ))}
         </div>
+        {canSave ? <Button type="button" size="sm" variant="outline" className="ml-2 align-top" onClick={() => setAdding(true)} data-testid="cm-recipients-add-contact"><UserPlus />Add Contact</Button> : null}
         <Label htmlFor="cm-contact-search" className="sr-only">Find contacts</Label>
         <div className="relative"><Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" /><Input id="cm-contact-search" className="pl-8" placeholder="Name or phone" value={search} onChange={(e) => setSearch(e.target.value)} /></div>
         <div className="max-h-56 space-y-1 overflow-auto rounded-md border p-1">
           {loading ? <p className="p-2 text-xs text-muted-foreground">Loading…</p> : null}
-          {!loading && rows.length === 0 ? <p className="p-2 text-xs text-muted-foreground">{source === "crm" ? "No contacts with a WhatsApp number match." : search ? "No saved contacts match." : "No saved contacts yet."}</p> : null}
+          {!loading && rows.length === 0 ? <p className="p-2 text-xs text-muted-foreground">{source === "crm" ? "No contacts with a WhatsApp number match." : source === "previous" ? "Nobody in your team has been messaged yet." : search ? "No saved contacts match." : "No saved contacts yet."}</p> : null}
           {rows.map((c) => (
             <div key={c.key} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/50">
               <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                 <input type="checkbox" checked={phones.has(c.phone)} onChange={() => onChange(toggleRecipient(selected, c))} aria-label={`Select ${c.name}`} />
                 <span className="min-w-0 flex-1 truncate">{c.name}{c.kind === "report" ? <span className="ml-1 text-[10px] text-muted-foreground">daily report list</span> : null}</span><span className="font-mono text-xs text-muted-foreground">{c.phone}</span>
               </label>
-              {source === "crm" && isAdmin && !savedIds.has(c.id) ? <button type="button" onClick={() => save.mutate(c.id)} disabled={save.isPending} aria-label={`Save ${c.name} to saved contacts`} title="Save to saved contacts" className="text-muted-foreground hover:text-foreground"><BookmarkPlus className="size-4" /></button> : null}
+              {(source === "crm" || source === "previous") && canSave && !savedIds.has(c.id) ? <button type="button" onClick={() => save.mutate(c.id)} disabled={save.isPending} aria-label={`Save ${c.name} to saved contacts`} title="Save to saved contacts" className="text-muted-foreground hover:text-foreground"><BookmarkPlus className="size-4" /></button> : null}
             </div>
           ))}
         </div>
-        {source === "saved" && rows.length > 1 ? <Button type="button" size="sm" variant="outline" onClick={selectAll} data-testid="cm-select-all-saved">Select all shown ({rows.length})</Button> : null}
+        {source !== "crm" && rows.length > 1 ? <Button type="button" size="sm" variant="outline" onClick={selectAll} data-testid="cm-select-all-saved">Select all shown ({rows.length})</Button> : null}
       </div>
       <div className="space-y-2">
         <Label>Selected recipients ({selected.length})</Label>
@@ -249,6 +256,7 @@ function RecipientPicker({ selected, onChange }: { selected: SelectedRecipient[]
           ))}
         </div>
       </div>
+      {canSave ? <AddContactDialog open={adding} onOpenChange={setAdding} onAdded={(c) => { setSource("saved"); setSearch(""); onChange(selected.some((x) => x.phone === c.phone) ? selected : [...selected, asRecipient("lead", c)]); }} /> : null}
     </div>
   );
 }

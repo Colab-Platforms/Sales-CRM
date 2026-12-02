@@ -131,17 +131,21 @@ describe("saved contacts: add, display, no duplicates", () => {
 });
 
 describe("saved contacts: Admin and Manager access", () => {
-  it("only an Admin adds, saves or removes; a Manager sees only saved contacts in their team's scope", async () => {
+  it("a Manager may save their own team's contacts but not remove; the other roles add, save and remove nothing; a Manager sees only saved contacts in their team's scope", async () => {
     await inRollback(async (tx) => {
       const h = await harness(tx);
       const teamLead = await h.lead(e164(7), e164(7), "TeamMember", h.rep.id);
       const outside = await h.contacts.add(h.A, { name: "Unassigned Person", phone: local(8) });
       await h.contacts.saveExisting(h.A, teamLead.id);
-      for (const who of [h.M, h.S]) {
+      for (const who of [h.S]) {
         await assert.rejects(() => h.contacts.add(who, { name: "N", phone: local(9) }), (e: any) => e.statusCode === 403);
         await assert.rejects(() => h.contacts.saveExisting(who, teamLead.id), (e: any) => e.statusCode === 403);
         await assert.rejects(() => h.contacts.remove(who, teamLead.id), (e: any) => e.statusCode === 403);
       }
+      // a Manager: removing from the shared list stays Admin only; saving a lead of their own team is allowed (it is already saved here), another team's is not found (adding is covered in the contact-access tests)
+      await assert.rejects(() => h.contacts.remove(h.M, teamLead.id), (e: any) => e.statusCode === 403);
+      assert.equal((await h.contacts.saveExisting(h.M, teamLead.id)).alreadySaved, true);
+      await assert.rejects(() => h.contacts.saveExisting(h.O, teamLead.id), (e: any) => e.statusCode === 404);
       assert.equal(await h.leadCount(e164(9)), 0);
       assert.deepEqual((await h.contacts.list(h.M)).contacts.map((c) => c.id), [teamLead.id], "the team's contact only");
       assert.deepEqual((await h.contacts.list(h.O)).contacts, [], "another manager sees none");

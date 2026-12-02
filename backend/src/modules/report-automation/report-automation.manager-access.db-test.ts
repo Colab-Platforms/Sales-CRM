@@ -84,8 +84,7 @@ const ADMIN_ONLY: [string, string, unknown?][] = [
   ["DELETE", "/deliveries/11111111-1111-4111-8111-111111111111"],
   ["GET", "/templates/approved"],
   ["POST", "/templates/add", {}],
-  ["POST", "/customer-messages/saved-contacts", {}],
-  ["POST", "/customer-messages/saved-contacts/existing", {}],
+  // adding / saving a contact is for Managers too (see report-automation.contact-access.db-test.ts); removing from the shared list stays Admin only
   ["DELETE", "/customer-messages/saved-contacts/11111111-1111-4111-8111-111111111111"],
 ];
 

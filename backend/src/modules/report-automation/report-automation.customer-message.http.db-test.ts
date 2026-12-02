@@ -84,14 +84,17 @@ describe("customer message: server-side authorization", () => {
     }
   });
 
-  it("saved contacts: a Manager may read the list but cannot add, save or remove; an Admin passes the gate and bad input is a clear 400", async () => {
+  it("saved contacts: a Manager may read, add and save within their team but cannot remove; other roles are refused; an Admin passes the gate and bad input is a clear 400", async () => {
     const { call, close } = await boot();
     try {
       const base = "/report-automation/customer-messages/saved-contacts";
       const list = await call("GET", base, Role.MANAGER);
       assert.equal(list.status, 200);
       assert.deepEqual(Object.keys(list.json.data).sort(), ["contacts", "reportRecipients", "total", "truncated"]);
-      for (const [method, path, body] of [["POST", base, { name: "A", phone: "+919876543210" }], ["POST", `${base}/existing`, { leadId: ID }], ["DELETE", `${base}/${ID}`]] as const) assert.equal((await call(method, path, Role.MANAGER, body)).status, 403, `${method} ${path}`);
+      // a Manager adds and saves within their own team (an unknown lead id is simply not found) but cannot remove from the shared list; a Salesperson / HR / Recruiter is refused outright
+      assert.equal((await call("POST", `${base}/existing`, Role.MANAGER, { leadId: ID })).status, 404);
+      assert.equal((await call("DELETE", `${base}/${ID}`, Role.MANAGER)).status, 403);
+      for (const [method, path, body] of [["POST", base, { name: "A", phone: "+919876543210" }], ["POST", `${base}/existing`, { leadId: ID }], ["DELETE", `${base}/${ID}`]] as const) for (const role of [Role.SALESPERSON, Role.HR, Role.RECRUITER]) assert.equal((await call(method, path, role, body)).status, 403, `${role} ${method}`);
       const bad = await call("POST", base, Role.ADMIN, { name: "A", phone: "12ab" });
       assert.equal(bad.status, 400);
       assert.match(bad.json.message, /only digits/);

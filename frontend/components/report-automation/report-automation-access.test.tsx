@@ -62,6 +62,19 @@ describe("the page itself", () => {
     });
   }
 
+  it("Admin and Manager can both add a contact and pick from Saved, Previously messaged and All CRM contacts; only an Admin gets the remove column", () => {
+    for (const [what, role, extra] of [["Admin", "ADMIN", {}], ["Manager", "MANAGER", {}], ["restricted Manager", "MANAGER", { blockedModules: RESTRICTED_MANAGER }]] as [string, Role, Partial<CurrentUser>][]) {
+      const html = render(role, <CustomerMessageSection />, extra);
+      assert.match(html, /data-testid="cm-add-contact"/, `${what}: Add Contact`);
+      assert.match(html, /data-testid="cm-recipients-add-contact"/, `${what}: Add Contact in the Recipients section`);
+      for (const source of ["saved", "previous", "crm"]) assert.match(html, new RegExp(`data-testid="cm-source-${source}"`), `${what}: ${source}`);
+      assert.match(html, /Previously messaged/, what);
+    }
+    assert.match(render("MANAGER", <CustomerMessageSection />), /A contact you add joins your team/);
+    for (const role of ["SALESPERSON", "HR", "RECRUITER"] as Role[]) assert.doesNotMatch(render(role, <CustomerMessageSection />), /cm-recipients-add-contact|cm-add-contact/, role);
+    assert.doesNotMatch(render("ADMIN", <CustomerMessageSection />), /A contact you add joins your team/);
+  });
+
   it("a demo session is unchanged: the daily report only, without tabs", () => {
     assert.doesNotMatch(render("MANAGER", <ReportAutomationPage />, { demo: true }), /tab-customer/);
   });

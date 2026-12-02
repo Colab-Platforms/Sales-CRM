@@ -109,6 +109,16 @@ export const listSavedContacts = async (req: AuthRequest, res: Response): Promis
   }
 };
 
+export const listPreviousContacts = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { error, value } = validateSchema(savedListSchema, req.query);
+    if (error) return void sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
+    sendResponse(res, true, await contacts.previouslyMessaged(req.user!, value.search), "OK", STATUS_CODES.OK);
+  } catch (e: any) {
+    fail(res, e);
+  }
+};
+
 export const addSavedContact = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { error, value } = validateSchema(addContactSchema, req.body);
