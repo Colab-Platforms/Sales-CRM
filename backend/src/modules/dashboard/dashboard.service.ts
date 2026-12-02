@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma.js";
 import { Role, LeadWorkingStatus } from "../../../generated/prisma/enums.js";
 import type { AuthUser } from "@/middlewares/auth.js";
 import { statusForRole } from "@/lib/leadStatusView.js";
+import { leadListEligibility } from "@/modules/lead/lead.listing.js";
 
 type StatusCounts = Record<LeadWorkingStatus, number>;
 
@@ -58,7 +59,11 @@ class DashboardService {
   }
 
   private async salespersonDashboard(userId: string) {
-    const [statusRows, totalLeads, recentLeads] = await Promise.all([
+    // PENDING FOR CALLING: this salesperson's own leads that are still waiting for a first call (NEW, or ASSIGNED which a salesperson sees as NEW). It is exactly what the Leads page lists
+    // for "My Leads" with the New status filter: same owner scope, same Lead-stage / no-abandoned-cart eligibility, so the card number and the list it opens can never disagree.
+    // Contacted, converted, not-interested and deactivated leads are not in these statuses, and customers and abandoned-cart records are not in the Lead list at all.
+    const [pendingForCalling, statusRows, totalLeads, recentLeads] = await Promise.all([
+      prisma.lead.count({ where: { ownerId: userId, workingStatus: { in: ["NEW", "ASSIGNED"] }, ...leadListEligibility() } }),
       prisma.lead.groupBy({
         by: ["workingStatus"],
         where: { ownerId: userId, ...ACTIVE_LEAD },
@@ -89,6 +94,7 @@ class DashboardService {
     return {
       role: Role.SALESPERSON,
       totalLeads,
+      pendingForCalling,
       statusCounts,
       recentLeads: recentLeads.map((lead) => ({ ...lead, workingStatus: statusForRole(lead.workingStatus, Role.SALESPERSON) })),
     };
