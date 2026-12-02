@@ -9,6 +9,7 @@ export interface CustomerTemplate { id: string; name: string; language: string; 
 export interface TemplateParts { header: string | null; footer: string | null; buttons: string[] }
 export interface ReportContact { id: string; name: string; phone: string; dailyReportEnabled: boolean }
 export interface SavedContacts { contacts: CustomerContact[]; total: number; truncated: boolean; reportRecipients: ReportContact[] }
+export interface PreviousContact extends CustomerContact { lastMessagedAt: string }
 export interface AddContactResult { outcome: "CREATED" | "SAVED_EXISTING"; contact: CustomerContact }
 export interface CustomerContact { id: string; name: string; phone: string }
 export interface CustomerPreview { ok: boolean; errors: string[]; text: string; parts?: TemplateParts; fields: CustomerTemplateField[]; values: { name: string; value: string }[]; reviewToken: string }
@@ -70,6 +71,9 @@ export const customerMessageApi = {
   },
   async savedContacts(search: string): Promise<SavedContacts> {
     return (await apiClient.get<ApiEnvelope<SavedContacts>>("/report-automation/customer-messages/saved-contacts", { params: { search } })).data.data;
+  },
+  async previousContacts(search: string): Promise<PreviousContact[]> {
+    return (await apiClient.get<ApiEnvelope<PreviousContact[]>>("/report-automation/customer-messages/previous-contacts", { params: { search } })).data.data;
   },
   async addContact(input: { name: string; phone: string }): Promise<{ result: AddContactResult; message: string }> {
     const res = await apiClient.post<ApiEnvelope<AddContactResult>>("/report-automation/customer-messages/saved-contacts", input);

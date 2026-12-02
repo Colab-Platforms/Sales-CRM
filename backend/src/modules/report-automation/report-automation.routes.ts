@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { requireAuth, requireRole } from "@/middlewares/auth.js";
 import { Role } from "../../../generated/prisma/enums.js";
-import { addSavedContact, listSavedContacts, removeSavedContact, saveExistingContact, cancelCustomerMessage, createCustomerMessage, getCustomerMessage, listCustomerMessages, listCustomerTemplates, previewCustomerMessage, searchCustomerContacts } from "./report-automation.customer-message.controller.js";
+import { addSavedContact, listPreviousContacts, listSavedContacts, removeSavedContact, saveExistingContact, cancelCustomerMessage, createCustomerMessage, getCustomerMessage, listCustomerMessages, listCustomerTemplates, previewCustomerMessage, searchCustomerContacts } from "./report-automation.customer-message.controller.js";
 import { cancelScheduled, deleteDelivery, setAutomationEnabled, cronTick, getConfig, getScheduled, getStatus, getTracking, listDeliveries, listSnapshots, previewReport, addApprovedTemplate, listApprovedTemplates, retryDelivery, sendTestReport, updateConfig } from "./report-automation.controller.js";
 
 // WhatsApp Report Automation: Admin and Manager only, on every route (the UI hides the page for other roles, but this is the enforcement). Nothing here is public.
@@ -32,10 +32,11 @@ router.post("/templates/add", requireRole(Role.ADMIN), addApprovedTemplate);
 router.get("/customer-messages/templates", listCustomerTemplates);
 router.get("/customer-messages/contacts", searchCustomerContacts);
 router.post("/customer-messages/preview", previewCustomerMessage);
-// Saved contacts (must stay ahead of "/customer-messages/:id"). Reading follows the lead scope; changing the list is Admin only.
+// Saved contacts (must stay ahead of "/customer-messages/:id"). Reading, adding and saving follow the lead scope (Admin and Manager); removing from the list is Admin only.
 router.get("/customer-messages/saved-contacts", listSavedContacts);
-router.post("/customer-messages/saved-contacts", requireRole(Role.ADMIN), addSavedContact);
-router.post("/customer-messages/saved-contacts/existing", requireRole(Role.ADMIN), saveExistingContact);
+router.get("/customer-messages/previous-contacts", listPreviousContacts);
+router.post("/customer-messages/saved-contacts", addSavedContact);
+router.post("/customer-messages/saved-contacts/existing", saveExistingContact);
 router.delete("/customer-messages/saved-contacts/:leadId", requireRole(Role.ADMIN), removeSavedContact);
 router.get("/customer-messages", listCustomerMessages);
 router.post("/customer-messages", createCustomerMessage);
