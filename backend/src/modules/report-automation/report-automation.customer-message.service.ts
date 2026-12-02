@@ -1,6 +1,9 @@
 import type { DbClient } from "@/lib/leadScope.js";
 import { getLeadScope } from "@/lib/leadScope.js";
 import { normalizeMobile } from "@/lib/leadIdentity.js";
+import { isShopifySummaryTemplate } from "./report-automation.summary-template.js";
+import { COMPANY_FIGURES_ADMIN_ONLY, seesCompanyFigures } from "./report-automation.visibility.js";
+import { outOfTeamPhones, recipientRefusal } from "./report-automation.recipient-scope.js";
 import { prisma } from "@/lib/prisma.js";
 import type { AuthUser } from "@/middlewares/auth.js";
 import { ApiError } from "@/utils/apiError.js";
@@ -134,8 +137,10 @@ export class CustomerMessageService {
   // ------------------------------------------------------------------------------------------------ templates and contacts
 
   /** Only APPROVED Meta templates, with the input fields each one needs. Anything else (draft, pending, rejected, disabled) is never offered for sending. */
-  async approvedTemplates() {
-    const rows = await this.db.whatsAppTemplate.findMany({ where: { provider: "META", status: "APPROVED" }, orderBy: [{ name: "asc" }, { language: "asc" }], select: { id: true, name: true, language: true, category: true, body: true, variables: true, components: true, lastSyncedAt: true } });
+  async approvedTemplates(user?: Pick<AuthUser, "role">) {
+    const all = await this.db.whatsAppTemplate.findMany({ where: { provider: "META", status: "APPROVED" }, orderBy: [{ name: "asc" }, { language: "asc" }], select: { id: true, name: true, language: true, category: true, body: true, variables: true, components: true, lastSyncedAt: true } });
+    // The Shopify Orders Summary is built from every order in the company: only an Admin is offered it.
+    const rows = user && !seesCompanyFigures(user.role) ? all.filter((t) => !isShopifySummaryTemplate(t)) : all;
     return rows.map((t) => {
       const fields = fieldsForTemplate(t);
       // Approved by Meta, yet unsendable when a variable name is over Meta's limit - listed with the reason, never silently renamed (Meta's own template defines the names).
@@ -165,18 +170,19 @@ export class CustomerMessageService {
 
   // ------------------------------------------------------------------------------------------------ preview and create
 
-  private async loadTemplate(templateId: string) {
+  private async loadTemplate(templateId: string, user?: Pick<AuthUser, "role">) {
     const t = await this.db.whatsAppTemplate.findUnique({ where: { id: templateId }, select: { id: true, name: true, provider: true, language: true, status: true, body: true, variables: true, category: true, components: true } });
     if (!t) throw new ApiError("Template not found", STATUS_CODES.NOT_FOUND);
     if (t.provider !== "META") throw new ApiError("Only Meta WhatsApp Cloud API templates can be sent from here.", STATUS_CODES.BAD_REQUEST);
+    if (user && !seesCompanyFigures(user.role) && isShopifySummaryTemplate(t)) throw new ApiError(COMPANY_FIGURES_ADMIN_ONLY, STATUS_CODES.FORBIDDEN);
     if (t.status !== "APPROVED") throw new ApiError(`This template is ${t.status}, not approved by Meta, so it cannot be sent.`, STATUS_CODES.BAD_REQUEST);
     const problems = sendProblems(t, fieldsForTemplate(t));
     if (problems.length > 0) throw new ApiError(problems.join(" "), STATUS_CODES.BAD_REQUEST);
     return t;
   }
 
-  async preview(templateId: string, given: Record<string, unknown>) {
-    const t = await this.loadTemplate(templateId);
+  async preview(templateId: string, given: Record<string, unknown>, user?: Pick<AuthUser, "role">) {
+    const t = await this.loadTemplate(templateId, user);
     const fields = fieldsForTemplate(t);
     const r = resolveValues(fields, given);
     return { ok: r.ok, errors: r.errors, text: renderMessage(t.body, r.values), parts: staticParts(readProviderStructure(t.components)), fields, values: r.values, reviewToken: reviewTokenOf(t) };
@@ -193,6 +199,9 @@ export class CustomerMessageService {
     // only the sender's own daily report list is readable (the same rule the report page itself follows)
     const reportRows = reportIds.length > 0 ? await this.db.reportRecipient.findMany({ where: { id: { in: reportIds }, automation: { ownerId: user.id } }, select: { id: true, name: true, phone: true } }) : [];
     if (reportRows.length !== reportIds.length) throw new ApiError("Some selected contacts are not available to you.", STATUS_CODES.FORBIDDEN);
+    // A number typed into the daily report list is only a CRM contact's number by coincidence: a Manager may message only their own team's numbers (Admin: any).
+    const outside = await recipientRefusal(user, reportRows.map((r) => r.phone), this.db);
+    if (outside) throw new ApiError(outside, STATUS_CODES.FORBIDDEN);
     const byPhone = new Map<string, { leadId: string | null; name: string; phone: string }>();
     const invalid: string[] = [];
     for (const l of leads) {
@@ -220,7 +229,7 @@ export class CustomerMessageService {
     const existing = await this.db.customerMessageBatch.findUnique({ where: { idempotencyKey: key }, include: { recipients: { orderBy: { createdAt: "asc" } } } });
     if (existing) return this.replayOf(user, existing, requestHash);
 
-    const t = await this.loadTemplate(input.templateId);
+    const t = await this.loadTemplate(input.templateId, user);
     // "t" is the row that is stored and sent below, so what is compared here is what goes out.
     if (!input.reviewToken || reviewTokenOf(t) !== input.reviewToken) throw new ApiError(TEMPLATE_CHANGED_MESSAGE, STATUS_CODES.CONFLICT, { code: "TEMPLATE_CHANGED" });
     const fields = fieldsForTemplate(t);
@@ -279,6 +288,10 @@ export class CustomerMessageService {
     const queued = await this.db.customerMessageRecipient.findMany({ where: { batchId, status: "QUEUED" }, orderBy: { createdAt: "asc" }, select: { id: true, phone: true } });
     const values = (Array.isArray(batch.values) ? batch.values : []) as { name: string; value: string }[];
     const { params, paramNames } = payloadParams(values);
+    // The creator's rights are checked again at send time (a scheduled batch may be days old): a number that is no longer in a Manager's team, or the Shopify Summary, is never sent.
+    const creator = await this.db.user.findUnique({ where: { id: batch.createdById }, select: { id: true, role: true } });
+    const outside = creator ? new Set(await outOfTeamPhones(creator, queued.map((q) => q.phone), this.db)) : new Set(queued.map((q) => normalizeMobile(q.phone) ?? q.phone));
+    const summaryBlocked = !creator || (!seesCompanyFigures(creator.role) && isShopifySummaryTemplate({ name: batch.templateName, variables: (batch.templateSnapshot as { variables?: unknown } | null)?.variables ?? [] }));
     const templateNow = () => (batch.templateId ? this.db.whatsAppTemplate.findUnique({ where: { id: batch.templateId }, select: { name: true, language: true, status: true, provider: true, body: true, variables: true, category: true, components: true } }) : Promise.resolve(null));
 
     for (const r of queued) {
@@ -286,7 +299,7 @@ export class CustomerMessageService {
       if (claim.count === 0) continue; // another worker owns it
       const at = this.now();
       // Checked again before EVERY recipient: a sync that changes or disables the template while a batch is going out stops the rest of it.
-      const refusal = refusalAtSendTime(await templateNow(), batch.templateSnapshot, values);
+      const refusal = summaryBlocked ? COMPANY_FIGURES_ADMIN_ONLY : outside.has(normalizeMobile(r.phone) ?? r.phone) ? "This number does not belong to your team, so nothing was sent." : refusalAtSendTime(await templateNow(), batch.templateSnapshot, values);
       if (refusal) {
         await this.db.customerMessageRecipient.update({ where: { id: r.id }, data: { status: "FAILED", failedAt: at, error: refusal.slice(0, 500) } });
         continue;

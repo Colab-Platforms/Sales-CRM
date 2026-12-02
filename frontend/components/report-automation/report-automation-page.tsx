@@ -12,9 +12,12 @@ type Section = "daily" | "customer";
 /** The WhatsApp Report Automation page: the existing daily report, plus the Customer Message section. The demo has no Meta account, so it keeps the daily report only. */
 export function ReportAutomationPage() {
   const demo = useAuthStore((s) => isDemoUser(s.user));
+  const role = useAuthStore((s) => s.user?.role);
+  const allowed = role === "ADMIN" || role === "MANAGER";
   const [section, setSection] = useState<Section>("daily");
   const tabs: { id: Section; label: string }[] = [{ id: "daily", label: "Daily report" }, { id: "customer", label: "Customer Message" }];
-  if (demo) return <ReportAutomationView />;
+  // No tabs for anyone else: the daily report view says who the page is for. (The API refuses them whatever the page shows.)
+  if (demo || !allowed) return <ReportAutomationView />;
   return (
     <div className="space-y-4">
       <div role="tablist" aria-label="Report automation sections" className="flex gap-1 border-b">

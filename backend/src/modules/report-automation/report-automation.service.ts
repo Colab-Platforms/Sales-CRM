@@ -11,10 +11,12 @@ import { buildReportXlsx, reportFilename } from "./report-automation.xlsx.js";
 import { classifyReportTemplates, createWhatsAppReportDetailSender, createWhatsAppReportDocumentSender, createWhatsAppReportSender, REPORT_TEMPLATE_NAME, ReportSendRejected, WINDOW_CLOSED_REASON, type ReportDetailSender, type ReportDocumentSender, type ReportSender } from "./report-automation.sender.js";
 import { buildStructuredValues, type StructuredNeed, type StructuredValues, type TemplateMetricsLoader } from "./report-automation.template-metrics.js";
 import { loadTemplateMetrics } from "./report-automation.template-metrics.load.js";
+import { COMPANY_FIGURES_ADMIN_ONLY, figuresFor, metricsFor, seesCompanyFigures, selectedStatusFor, summaryStatusFor, templateListsFor, valuesFor } from "./report-automation.visibility.js";
+import { outOfTeamPhones, recipientRefusal } from "./report-automation.recipient-scope.js";
 import { normalizeMobile } from "@/lib/leadIdentity.js";
 import { computeServiceWindow } from "../whatsapp/whatsapp.freetext.service.js";
 import { recomputeRunStatus } from "./report-automation.run.js";
-import { selectedTemplateStatus, summaryTemplateStatus } from "./report-automation.summary-template.js";
+import { isShopifySummaryTemplate, isSummaryTemplateName, selectedTemplateStatus, summaryTemplateStatus } from "./report-automation.summary-template.js";
 import { derivePhase, formatsOf, PHASE_LABEL, upcomingOccurrences, type RunPhase } from "./report-automation.schedule.js";
 import type { ConfigInput } from "./report-automation.validators.js";
 import { userFacingReason } from "../../utils/publicErrors.js";
@@ -204,6 +206,14 @@ class ReportAutomationService {
   async saveConfig(user: AuthUser, input: ConfigInput) {
     this.assertAllowed(user);
     const recipients = input.recipients;
+    // A Manager's list may hold only numbers of their own team (Admin: any number). Checked here AND again whenever a report goes out.
+    const refusal = await recipientRefusal(user, recipients.map((r) => r.phone), this.db);
+    if (refusal) throw new ApiError(refusal, STATUS_CODES.FORBIDDEN);
+    // The Shopify Orders Summary (company-wide) cannot even be SELECTED by a Manager; sending it is refused as well (see structuredFor).
+    if (input.templateName && !seesCompanyFigures(user.role)) {
+      const chosen = await this.db.whatsAppTemplate.findMany({ where: { name: input.templateName }, select: { name: true, variables: true } });
+      if (isSummaryTemplateName(input.templateName) || chosen.some((t) => isShopifySummaryTemplate(t))) throw new ApiError(COMPANY_FIGURES_ADMIN_ONLY, STATUS_CODES.FORBIDDEN);
+    }
     if (input.reportFor === "DATE" && input.dataDate && input.dataDate > localParts(this.now(), input.timezone).date) {
       throw new ApiError("The report date cannot be in the future - choose today or an earlier date.", STATUS_CODES.BAD_REQUEST);
     }
@@ -286,7 +296,7 @@ class ReportAutomationService {
     ]);
     const selection = { name: saved?.templateName ?? null, language: saved?.languageCode ?? null };
     // Report-template candidates: the daily_team_report family, or any template carrying {{report_text}}. Usable ones go in the dropdown; the others are listed WITH the exact reason, never hidden.
-    const { usable, unusable } = classifyReportTemplates(templates);
+    const { usable, unusable } = templateListsFor(user.role, classifyReportTemplates(templates), templates);
     const ageMs = state?.lastTickAt ? now.getTime() - state.lastTickAt.getTime() : null;
     return {
       scheduler: {
@@ -302,8 +312,8 @@ class ReportAutomationService {
       lastScheduled: await this.lastScheduled(user.id),
       requiredTemplate: REPORT_TEMPLATE_NAME,
       // The Shopify Orders Summary template (aayushwellness_daily_team_report_3): its {{1}}..{{5}} mapping and whether Meta has made it available; and what the template the automation uses TODAY sends.
-      summaryTemplate: summaryTemplateStatus(templates, selection),
-      selectedTemplate: selectedTemplateStatus(templates, selection),
+      summaryTemplate: summaryStatusFor(user.role, summaryTemplateStatus(templates, selection)),
+      selectedTemplate: selectedStatusFor(user.role, selectedTemplateStatus(templates, selection)),
     };
   }
 
@@ -441,6 +451,14 @@ class ReportAutomationService {
 
   // ------------------------------------------------------------------------------------------ test send
 
+  /** The numbers (normalized) of this automation's list that its OWNER may not message: out-of-team for a Manager, none for an Admin. */
+  private async blockedFor(ownerId: string, phones: string[]): Promise<Set<string>> {
+    const owner = await this.db.user.findUnique({ where: { id: ownerId }, select: { id: true, role: true } });
+    if (!owner) return new Set(phones.map((p) => normalizeMobile(p) ?? p));
+    if (owner.role !== Role.ADMIN && owner.role !== Role.MANAGER) return new Set(); // a demoted owner is refused as a whole by the owner check, with its own reason
+    return new Set(await outOfTeamPhones(owner, phones, this.db));
+  }
+
   /** A test send: its own TEST run, sent now to the saved recipients (or the chosen ones) with the real template. Never a scheduled run, never auto-retried, never blocks the scheduled report. */
   async sendTest(user: AuthUser, recipientIds?: string[]) {
     this.assertAllowed(user);
@@ -449,6 +467,8 @@ class ReportAutomationService {
     if (!automation || chosen.length === 0) throw new ApiError("Save at least one recipient and the report template before sending a test", STATUS_CODES.BAD_REQUEST);
     if (automation.sendText && !automation.templateName) throw new ApiError("Save at least one recipient and the report template before sending a test", STATUS_CODES.BAD_REQUEST);
     if (!automation.sendText && !automation.sendExcel) throw new ApiError("Turn on the text message, the Excel file, or both", STATUS_CODES.BAD_REQUEST);
+    const refusal = await recipientRefusal(user, chosen.map((r) => r.phone), this.db);
+    if (refusal) throw new ApiError(refusal, STATUS_CODES.FORBIDDEN);
     const now = this.now();
     const period = periodOf(automation, localParts(now, automation.timezone).date);
     const run = await this.db.reportDelivery.create({ data: { automationId: automation.id, kind: "TEST", reportDate: period.to, reportRangeStart: period.from === period.to ? null : period.from, recipient: chosen[0]!.phone, status: "SENDING", attempts: 1, scheduledFor: now } });
@@ -552,7 +572,8 @@ class ReportAutomationService {
     const docIds: string[] = [];
     let replier: { id: string; txt: boolean; doc: boolean } | null = null;
     // Only recipients who are enabled NOW receive anything from a reply: a recipient the admin has since disabled or removed still has a row from this earlier run, but must not get the report.
-    const enabledNow = new Set(automation.recipients.filter((x) => x.enabled).map((x) => normalizeMobile(x.phone)));
+    const outside = await this.blockedFor(automation.ownerId, automation.recipients.map((x) => x.phone));
+    const enabledNow = new Set(automation.recipients.filter((x) => x.enabled && !outside.has(normalizeMobile(x.phone) ?? x.phone)).map((x) => normalizeMobile(x.phone)));
     for (const row of run.recipientResults) {
       if (row.status === "PENDING" || row.status === "SENDING") continue; // the scheduled run still owns this recipient's first step
       if (!enabledNow.has(normalizeMobile(row.phone))) continue;
@@ -736,7 +757,10 @@ class ReportAutomationService {
     if (!run || run.status === "CANCELLED" || run.deletedAt) return false; // a cancelled / hidden occurrence is never claimed or sent
     // The recipient list (and which parts are on) is copied once, when the run is first seen (a recipient added later joins tomorrow's run); a repeat or a crash in between adds nothing twice.
     if ((await this.db.reportDeliveryRecipient.count({ where: { deliveryId: run.id } })) === 0) {
-      await this.db.reportDeliveryRecipient.createMany({ data: list.map((r) => ({ deliveryId: run.id, name: r.name, phone: r.phone, ...initialParts(automation, "PENDING") })), skipDuplicates: true });
+      // A number that is not (or is no longer) in the owner's team is recorded as FAILED, never sent - whoever put it on the list.
+      const blocked = await this.blockedFor(automation.ownerId, list.map((r) => r.phone));
+      const why = "This number does not belong to the report owner's team, so nothing was sent.";
+      await this.db.reportDeliveryRecipient.createMany({ data: list.map((r) => blocked.has(normalizeMobile(r.phone) ?? r.phone) ? { deliveryId: run.id, name: r.name, phone: r.phone, status: "FAILED" as const, txtStatus: "FAILED" as const, docStatus: "FAILED" as const, attempts: MAX_ATTEMPTS, error: why, txtError: why, docError: why, lastAttemptAt: now } : { deliveryId: run.id, name: r.name, phone: r.phone, ...initialParts(automation, "PENDING") }), skipDuplicates: true });
     }
 
     // A part left SENDING by a crash may or may not have reached the provider: closed as UNCERTAIN, never re-sent.
@@ -774,14 +798,16 @@ class ReportAutomationService {
     // would reach the sender as "no answer from the provider" and mark the message UNCERTAIN, which is never retried automatically).
     try {
       const existing = await this.db.reportSnapshot.findUnique({ where: { deliveryId: runId } });
-      if (existing) return existing.values as unknown as StructuredValues;
+      if (existing) return valuesFor(who.role, existing.values as unknown as StructuredValues);
     } catch (error) {
       logger.error(`Report snapshot for run ${runId} could not be read; using live figures`, error instanceof Error ? (error.message.split("\n")[0] ?? "unknown error") : "unknown error");
     }
-    const metrics = await (this.deps.templateMetrics ?? loadTemplateMetrics)(who, { from: p.from, to: p.to });
+    const metrics = metricsFor(who.role, await (this.deps.templateMetrics ?? loadTemplateMetrics)(who, { from: p.from, to: p.to }));
     const values = buildStructuredValues(periodLabel({ from: p.from, to: p.to }), metrics);
     // Frozen only once EVERY section the template actually sends was read (the Shopify summary needs the Shopify set; the original shape needs website + abandoned). Otherwise it is sent as N/A where unreadable but not frozen.
-    const complete = (need.shopify ? Boolean(metrics.shopify) : true) && (need.legacy ? Boolean(metrics.website && metrics.abandoned) : true);
+    // (a report without company-wide figures is complete once its own sections were read)
+    const websiteDone = Boolean(metrics.website) || !seesCompanyFigures(who.role);
+    const complete = (need.shopify ? Boolean(metrics.shopify) : true) && (need.legacy ? websiteDone && Boolean(metrics.abandoned) : true);
     if (!complete) return values;
     try {
       await this.db.reportSnapshot.createMany({
@@ -789,7 +815,7 @@ class ReportAutomationService {
         skipDuplicates: true,
       });
       const stored = await this.db.reportSnapshot.findUnique({ where: { deliveryId: runId } });
-      return (stored?.values as unknown as StructuredValues | undefined) ?? values;
+      return stored ? valuesFor(who.role, stored.values as unknown as StructuredValues) : values;
     } catch (error) {
       logger.error(`Report snapshot for run ${runId} could not be saved; the message is still sent from the live figures`, error instanceof Error ? (error.message.split("\n")[0] ?? "unknown error") : "unknown error");
       return values;
@@ -815,8 +841,8 @@ class ReportAutomationService {
       timezone: s.timezone,
       templateName: s.templateName,
       generatedAt: s.generatedAt,
-      values: s.values as Record<string, string>,
-      figures: s.figures as { website: Record<string, number>; abandoned: Record<string, number> },
+      values: valuesFor(user.role, s.values as Record<string, string>),
+      figures: figuresFor(user.role, s.figures as { website: Record<string, number>; abandoned: Record<string, number> }),
       runStatus: s.delivery.status,
       deliveries: [...s.delivery.recipientResults].sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "") || a.phone.localeCompare(b.phone)).map((r) => ({ name: r.name, phone: maskPhone(r.phone), status: r.status, providerMessageId: r.providerMessageId, sentAt: r.sentAt, deliveredAt: r.deliveredAt, readAt: r.readAt, error: r.error })),
     }));
@@ -844,6 +870,7 @@ class ReportAutomationService {
     // POINT-IN-TIME SNAPSHOT: the first time a run needs these figures they are read live and frozen in report_snapshots (unique per run, immutable). Every later use for the SAME run - an automatic or manual
     // retry, a reply - sends the stored figures, never a fresh read, so a message can never disagree with its own history. A run whose sections could not both be read is not frozen (a retry may read again).
     const structuredFor = (who: { id: string; role: Role }, p: ReportPeriod) => (need?: StructuredNeed): Promise<StructuredValues> => {
+      if (need?.shopify && !seesCompanyFigures(who.role)) return Promise.reject(new ReportSendRejected(`${COMPANY_FIGURES_ADMIN_ONLY} Nothing was sent.`));
       structuredCache ??= this.snapshotValues(runId, who, p, automation, need);
       return structuredCache;
     };

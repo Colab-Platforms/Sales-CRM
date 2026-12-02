@@ -153,7 +153,7 @@ export interface ReportAutomationStatus {
   selectedTemplate: SelectedTemplateStatus | null;
 }
 
-export type SummaryTemplateState = "NOT_ADDED" | "NOT_APPROVED" | "VARIABLES_MISMATCH" | "READY";
+export type SummaryTemplateState = "NOT_ADDED" | "NOT_APPROVED" | "VARIABLES_MISMATCH" | "READY" | "ADMIN_ONLY";
 export interface SummaryTemplateStatus {
   name: string;
   state: SummaryTemplateState;

@@ -17,7 +17,7 @@ export type ModuleKey = (typeof MODULE_KEYS)[number];
 
 /** username (lower case) -> modules that user may not use. Add a user here to restrict them; remove the line to give everything back. */
 const RESTRICTED_MANAGERS: Record<string, readonly ModuleKey[]> = {
-  aditya_awl: ["offers", "product-weights", "reconciliation", "shiprocket", "performance-matrix", "report-automation", "audit-trail"],
+  aditya_awl: ["offers", "product-weights", "reconciliation", "shiprocket", "performance-matrix", "audit-trail"],
 };
 
 export function blockedModulesFor(user: { username: string; role: string }): ModuleKey[] {

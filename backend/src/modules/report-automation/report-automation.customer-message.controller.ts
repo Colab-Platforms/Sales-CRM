@@ -32,9 +32,9 @@ const leadIdSchema = z.object({ leadId: uuid });
 const searchSchema = z.object({ search: z.string().trim().max(100).default(""), limit: z.coerce.number().int().min(1).max(50).default(25) });
 const idSchema = z.object({ id: uuid });
 
-export const listCustomerTemplates = async (_req: AuthRequest, res: Response): Promise<void> => {
+export const listCustomerTemplates = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    sendResponse(res, true, await service.approvedTemplates(), "OK", STATUS_CODES.OK);
+    sendResponse(res, true, await service.approvedTemplates(req.user!), "OK", STATUS_CODES.OK);
   } catch (e: any) {
     fail(res, e);
   }
@@ -54,7 +54,7 @@ export const previewCustomerMessage = async (req: AuthRequest, res: Response): P
   try {
     const { error, value } = validateSchema(previewSchema, req.body);
     if (error) return void sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
-    sendResponse(res, true, await service.preview(value.templateId, value.values), "OK", STATUS_CODES.OK);
+    sendResponse(res, true, await service.preview(value.templateId, value.values, req.user!), "OK", STATUS_CODES.OK);
   } catch (e: any) {
     fail(res, e);
   }
