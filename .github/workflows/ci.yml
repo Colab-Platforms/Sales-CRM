@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JWT_SECRET: ci-throwaway-secret
+  # The isolated test database: the db-tests and e2e refuse to run against any other URL.
+  DATABASE_URL: postgresql://postgres@127.0.0.1:5544/crm_iso
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests (no database)
+        run: npm test
+
+      # Isolated Postgres + the Neon websocket proxy the app's driver needs (same layout as local: db on 5544, proxy on 5545).
+      - name: Start isolated database
+        run: |
+          docker run -d --name crm-iso-pg -e POSTGRES_DB=crm_iso -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5544:5432 postgres:17
+          docker run -d --name crm-iso-ws --network host -e LISTEN_PORT=:5545 -e 'ALLOW_ADDR_REGEX=.*' ghcr.io/neondatabase/wsproxy:latest
+          for i in $(seq 1 30); do docker exec crm-iso-pg pg_isready -U postgres -d crm_iso && break || sleep 2; done
+      - name: Apply migrations
+        run: npx prisma migrate deploy
+      - name: Database tests
+        run: npm run test:db
+        env:
+          NODE_OPTIONS: --import ./../e2e/neon-iso.preload.mjs
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_BACKEND_URL: http://localhost:5000/api
+
+  # Browser smoke tests. Needs the same isolated database as the backend job; kept as its own job so a flaky browser never hides a unit/db result.
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: backend
+      - run: npx prisma generate
+        working-directory: backend
+      - run: npm ci
+        working-directory: frontend
+      - run: npm install
+        working-directory: e2e
+      - run: npx playwright install --with-deps chromium
+        working-directory: e2e
+      - name: Start isolated database
+        run: |
+          docker run -d --name crm-iso-pg -e POSTGRES_DB=crm_iso -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:5544:5432 postgres:17
+          docker run -d --name crm-iso-ws --network host -e LISTEN_PORT=:5545 -e 'ALLOW_ADDR_REGEX=.*' ghcr.io/neondatabase/wsproxy:latest
+          for i in $(seq 1 30); do docker exec crm-iso-pg pg_isready -U postgres -d crm_iso && break || sleep 2; done
+      - run: npx prisma migrate deploy
+        working-directory: backend
+      - run: npx playwright test
+        working-directory: e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
