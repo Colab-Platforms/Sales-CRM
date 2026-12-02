@@ -90,7 +90,7 @@ describe("customer message: server-side authorization", () => {
       const base = "/report-automation/customer-messages/saved-contacts";
       const list = await call("GET", base, Role.MANAGER);
       assert.equal(list.status, 200);
-      assert.deepEqual(Object.keys(list.json.data).sort(), ["contacts", "reportRecipients", "total", "truncated"]);
+      assert.deepEqual(Object.keys(list.json.data).sort(), ["contacts", "privateContacts", "reportRecipients", "total", "truncated"]);
       // a Manager adds and saves within their own team (an unknown lead id is simply not found) but cannot remove from the shared list; a Salesperson / HR / Recruiter is refused outright
       assert.equal((await call("POST", `${base}/existing`, Role.MANAGER, { leadId: ID })).status, 404);
       assert.equal((await call("DELETE", `${base}/${ID}`, Role.MANAGER)).status, 403);

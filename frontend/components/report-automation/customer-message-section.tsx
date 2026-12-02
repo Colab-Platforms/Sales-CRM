@@ -109,8 +109,9 @@ function TemplatesPanel() {
 const SAVED_KEY = ["customer-message", "saved-contacts"] as const;
 const useSavedContacts = (search: string) => useQuery({ queryKey: [...SAVED_KEY, search], queryFn: () => customerMessageApi.savedContacts(search), staleTime: 15_000 });
 
-function AddContactDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (o: boolean) => void; onAdded?: (contact: { id: string; name: string; phone: string }) => void }) {
+function AddContactDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (o: boolean) => void; onAdded?: (contact: { id: string; name: string; phone: string }, outcome: "CREATED" | "SAVED_EXISTING" | "SAVED_PRIVATE") => void }) {
   const queryClient = useQueryClient();
+  const isManager = useAuthStore((s) => s.user?.role) === "MANAGER";
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const add = useMutation({
@@ -118,7 +119,7 @@ function AddContactDialog({ open, onOpenChange, onAdded }: { open: boolean; onOp
     onSuccess: ({ message, result }) => {
       toast.success(result.outcome === "CREATED" ? `Contact added: ${result.contact.name} (${result.contact.phone})` : message);
       void queryClient.invalidateQueries({ queryKey: ["customer-message"] });
-      onAdded?.(result.contact);
+      onAdded?.(result.contact, result.outcome);
       setName(""); setPhone(""); onOpenChange(false);
     },
   });
@@ -128,7 +129,7 @@ function AddContactDialog({ open, onOpenChange, onAdded }: { open: boolean; onOp
       <DialogContent className="max-w-md" data-testid="cm-add-contact-dialog">
         <DialogHeader>
           <DialogTitle>Add contact</DialogTitle>
-          <DialogDescription>Saved as a CRM contact. If the number is already in the CRM, that record is saved instead - no duplicate is made.</DialogDescription>
+          <DialogDescription>{isManager ? "Any WhatsApp number. A number already in your team is reused; any other number is kept for you alone - no CRM record of another team is created, changed or shown." : "Saved as a CRM contact. If the number is already in the CRM, that record is saved instead - no duplicate is made."}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); if (!problem && !add.isPending) add.mutate(); }}>
           <div className="space-y-1"><Label htmlFor="cm-contact-name">Name</Label><Input id="cm-contact-name" value={name} onChange={(e) => { setName(e.target.value); add.reset(); }} maxLength={100} autoFocus /></div>
@@ -152,6 +153,11 @@ function SavedContactsPanel() {
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
   const saved = useSavedContacts(search);
+  const removePrivate = useMutation({
+    mutationFn: (id: string) => customerMessageApi.removePrivateContact(id),
+    onSuccess: () => { toast.success("Removed from your saved contacts."); void queryClient.invalidateQueries({ queryKey: SAVED_KEY }); },
+    onError: (e) => toast.error(getErrorMessage(e, "Could not remove the contact.")),
+  });
   const remove = useMutation({
     mutationFn: (id: string) => customerMessageApi.removeContact(id),
     onSuccess: () => { toast.success("Removed from saved contacts. The CRM record is unchanged."); void queryClient.invalidateQueries({ queryKey: SAVED_KEY }); },
@@ -170,14 +176,20 @@ function SavedContactsPanel() {
         {saved.isError ? <p role="alert" className="text-sm text-destructive">{getErrorMessage(saved.error, "Could not load saved contacts.")}</p> : null}
         <div className="max-h-72 overflow-auto rounded-md border">
           <Table>
-            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>WhatsApp number</TableHead><TableHead>From</TableHead>{isAdmin ? <TableHead /> : null}</TableRow></TableHeader>
+            <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>WhatsApp number</TableHead><TableHead>From</TableHead>{isAdmin || (data?.privateContacts?.length ?? 0) > 0 ? <TableHead /> : null}</TableRow></TableHeader>
             <TableBody>
-              {data && data.contacts.length === 0 && data.reportRecipients.length === 0 ? <TableRow><TableCell colSpan={4} className="text-center text-sm text-muted-foreground">{search ? "No saved contacts match." : "No saved contacts yet."}</TableCell></TableRow> : null}
+              {data && data.contacts.length === 0 && data.reportRecipients.length === 0 && (data.privateContacts?.length ?? 0) === 0 ? <TableRow><TableCell colSpan={4} className="text-center text-sm text-muted-foreground">{search ? "No saved contacts match." : "No saved contacts yet."}</TableCell></TableRow> : null}
               {saved.isPending ? <TableRow><TableCell colSpan={4} className="text-center text-sm text-muted-foreground">Loading…</TableCell></TableRow> : null}
               {(data?.contacts ?? []).map((c) => (
                 <TableRow key={c.id} data-testid="cm-saved-row">
                   <TableCell className="text-sm">{c.name}</TableCell><TableCell className="font-mono text-xs">{c.phone}</TableCell><TableCell className="text-xs text-muted-foreground">CRM contact</TableCell>
                   {isAdmin ? <TableCell className="text-right"><Button size="sm" variant="ghost" aria-label={`Remove ${c.name} from saved contacts`} onClick={() => { if (window.confirm(`Remove ${c.name} from saved contacts? The CRM record stays.`)) remove.mutate(c.id); }} disabled={remove.isPending}><Trash2 /></Button></TableCell> : null}
+                </TableRow>
+              ))}
+              {(data?.privateContacts ?? []).map((c) => (
+                <TableRow key={c.id} data-testid="cm-private-row">
+                  <TableCell className="text-sm">{c.name}</TableCell><TableCell className="font-mono text-xs">{c.phone}</TableCell><TableCell className="text-xs text-muted-foreground">Your private contact</TableCell>
+                  <TableCell className="text-right"><Button size="sm" variant="ghost" aria-label={`Remove ${c.name} from your saved contacts`} onClick={() => { if (window.confirm(`Remove ${c.name} from your saved contacts?`)) removePrivate.mutate(c.id); }} disabled={removePrivate.isPending}><Trash2 /></Button></TableCell>
                 </TableRow>
               ))}
               {(data?.reportRecipients ?? []).map((r) => (
@@ -215,7 +227,7 @@ function RecipientPicker({ selected, onChange }: { selected: SelectedRecipient[]
   });
   const phones = new Set(selected.map((s) => s.phone));
   const savedIds = new Set((saved.data?.contacts ?? []).map((c) => c.id));
-  const rows: SelectedRecipient[] = source === "crm" ? (crm.data ?? []).map((c) => asRecipient("lead", c)) : source === "previous" ? (previous.data ?? []).map((c) => asRecipient("lead", c)) : [...(saved.data?.contacts ?? []).map((c) => asRecipient("lead", c)), ...(saved.data?.reportRecipients ?? []).map((r) => asRecipient("report", r))];
+  const rows: SelectedRecipient[] = source === "crm" ? (crm.data ?? []).map((c) => asRecipient("lead", c)) : source === "previous" ? (previous.data ?? []).map((c) => asRecipient("lead", c)) : [...(saved.data?.contacts ?? []).map((c) => asRecipient("lead", c)), ...(saved.data?.privateContacts ?? []).map((c) => asRecipient("contact", c)), ...(saved.data?.reportRecipients ?? []).map((r) => asRecipient("report", r))];
   const loading = source === "crm" ? crm.isPending : source === "previous" ? previous.isPending : saved.isPending;
   const selectAll = () => onChange(rows.reduce((acc, r) => (acc.some((s) => s.phone === r.phone) ? acc : [...acc, r]), selected));
   return (
@@ -236,7 +248,7 @@ function RecipientPicker({ selected, onChange }: { selected: SelectedRecipient[]
             <div key={c.key} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-muted/50">
               <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
                 <input type="checkbox" checked={phones.has(c.phone)} onChange={() => onChange(toggleRecipient(selected, c))} aria-label={`Select ${c.name}`} />
-                <span className="min-w-0 flex-1 truncate">{c.name}{c.kind === "report" ? <span className="ml-1 text-[10px] text-muted-foreground">daily report list</span> : null}</span><span className="font-mono text-xs text-muted-foreground">{c.phone}</span>
+                <span className="min-w-0 flex-1 truncate">{c.name}{c.kind === "report" ? <span className="ml-1 text-[10px] text-muted-foreground">daily report list</span> : c.kind === "contact" ? <span className="ml-1 text-[10px] text-muted-foreground">only you</span> : null}</span><span className="font-mono text-xs text-muted-foreground">{c.phone}</span>
               </label>
               {(source === "crm" || source === "previous") && canSave && !savedIds.has(c.id) ? <button type="button" onClick={() => save.mutate(c.id)} disabled={save.isPending} aria-label={`Save ${c.name} to saved contacts`} title="Save to saved contacts" className="text-muted-foreground hover:text-foreground"><BookmarkPlus className="size-4" /></button> : null}
             </div>
@@ -256,7 +268,7 @@ function RecipientPicker({ selected, onChange }: { selected: SelectedRecipient[]
           ))}
         </div>
       </div>
-      {canSave ? <AddContactDialog open={adding} onOpenChange={setAdding} onAdded={(c) => { setSource("saved"); setSearch(""); onChange(selected.some((x) => x.phone === c.phone) ? selected : [...selected, asRecipient("lead", c)]); }} /> : null}
+      {canSave ? <AddContactDialog open={adding} onOpenChange={setAdding} onAdded={(c, outcome) => { setSource("saved"); setSearch(""); onChange(selected.some((x) => x.phone === c.phone) ? selected : [...selected, asRecipient(outcome === "SAVED_PRIVATE" ? "contact" : "lead", c)]); }} /> : null}
     </div>
   );
 }

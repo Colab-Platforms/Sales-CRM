@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { requireAuth, requireRole } from "@/middlewares/auth.js";
 import { Role } from "../../../generated/prisma/enums.js";
-import { addSavedContact, listPreviousContacts, listSavedContacts, removeSavedContact, saveExistingContact, cancelCustomerMessage, createCustomerMessage, getCustomerMessage, listCustomerMessages, listCustomerTemplates, previewCustomerMessage, searchCustomerContacts } from "./report-automation.customer-message.controller.js";
+import { addSavedContact, listPreviousContacts, removePrivateContact, listSavedContacts, removeSavedContact, saveExistingContact, cancelCustomerMessage, createCustomerMessage, getCustomerMessage, listCustomerMessages, listCustomerTemplates, previewCustomerMessage, searchCustomerContacts } from "./report-automation.customer-message.controller.js";
 import { cancelScheduled, deleteDelivery, setAutomationEnabled, cronTick, getConfig, getScheduled, getStatus, getTracking, listDeliveries, listSnapshots, previewReport, addApprovedTemplate, listApprovedTemplates, retryDelivery, sendTestReport, updateConfig } from "./report-automation.controller.js";
 
 // WhatsApp Report Automation: Admin and Manager only, on every route (the UI hides the page for other roles, but this is the enforcement). Nothing here is public.
@@ -37,6 +37,7 @@ router.get("/customer-messages/saved-contacts", listSavedContacts);
 router.get("/customer-messages/previous-contacts", listPreviousContacts);
 router.post("/customer-messages/saved-contacts", addSavedContact);
 router.post("/customer-messages/saved-contacts/existing", saveExistingContact);
+router.delete("/customer-messages/saved-contacts/private/:id", removePrivateContact);
 router.delete("/customer-messages/saved-contacts/:leadId", requireRole(Role.ADMIN), removeSavedContact);
 router.get("/customer-messages", listCustomerMessages);
 router.post("/customer-messages", createCustomerMessage);

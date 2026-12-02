@@ -45,6 +45,13 @@ describe("customer message: recipients and contacts", () => {
   const report = asRecipient("report", { id: "1", name: "Asha (report)", phone: "+919876500101" });
   const other = asRecipient("report", { id: "2", name: "Boss", phone: "+919876500301" });
 
+  it("a private saved contact is sent as contactIds, only when one is selected, and still counts once per number", () => {
+    const mine = asRecipient("contact", { id: "9", name: "Typed", phone: "+919876500777" });
+    assert.deepEqual(recipientIds([lead, mine]), { leadIds: ["1"], reportRecipientIds: [], contactIds: ["9"] });
+    assert.ok(!("contactIds" in recipientIds([lead])), "no contactIds key when none is selected");
+    assert.deepEqual(toggleRecipient([mine], asRecipient("contact", { id: "10", name: "Same number", phone: "+919876500777" })), []);
+  });
+
   it("keeps one entry per phone number and sends CRM contacts and report-list people as separate id lists", () => {
     let selected = toggleRecipient([], lead);
     selected = toggleRecipient(selected, other);

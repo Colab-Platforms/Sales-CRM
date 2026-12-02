@@ -378,3 +378,21 @@ model CustomerMessageStatusEvent {
   @@index([createdAt])
   @@map("customer_message_status_events")
 }
+
+// A Manager's PRIVATE Customer Message recipient: a WhatsApp number that person chose to message, kept for them alone. It is NOT a CRM lead - it carries no ownership, group or assignment and gives no access to any
+// CRM record - so a number that already belongs to another team's lead can be saved here without touching that lead. Only the owner (and no other Manager) can list, select or send to it; one row per (owner, number).
+// ownerId is a plain id like CustomerMessageBatch.createdById (no foreign key), so nothing about users or leads changes.
+model CustomerMessageContact {
+  id String @id @default(uuid()) @db.Uuid
+
+  ownerId String @map("owner_id") @db.Uuid
+  name    String @map("name") @db.VarChar(150)
+  // E.164
+  phone   String @map("phone") @db.VarChar(20)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([ownerId, phone])
+  @@map("customer_message_contacts")
+}

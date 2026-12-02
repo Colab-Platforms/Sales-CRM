@@ -67,12 +67,13 @@ export function readSnapshot(value: unknown): TemplateSnapshot | null {
   return s && typeof s === "object" && s.version === 1 && typeof s.body === "string" && typeof s.name === "string" && Array.isArray(s.variables) ? (s as TemplateSnapshot) : null;
 }
 
-export interface SendRequest { templateId: string; reviewToken: string; values: Record<string, unknown>; leadIds: string[]; reportRecipientIds?: string[]; sendAt?: string | null }
+export interface SendRequest { templateId: string; reviewToken: string; values: Record<string, unknown>; leadIds: string[]; reportRecipientIds?: string[]; contactIds?: string[]; sendAt?: string | null }
 
 /** Everything the user chose for one send. Recipient order and duplicate ids do not matter; values are compared the way they are sent (trimmed). */
 export function requestHashOf(input: SendRequest): string {
   const values = Object.fromEntries(Object.entries(input.values).map(([k, v]) => [k, String(v ?? "").trim()]));
   const sendAt = input.sendAt ? (Number.isNaN(new Date(input.sendAt).getTime()) ? input.sendAt : new Date(input.sendAt).toISOString()) : null;
   const ids = (list: string[] = []) => [...new Set(list)].sort();
-  return sha256(canonicalJson({ templateId: input.templateId, reviewToken: input.reviewToken, values, leadIds: ids(input.leadIds), reportRecipientIds: ids(input.reportRecipientIds), sendAt }));
+  // contactIds only when used, so the fingerprint of every request made without them stays exactly what it was
+  return sha256(canonicalJson({ templateId: input.templateId, reviewToken: input.reviewToken, values, leadIds: ids(input.leadIds), reportRecipientIds: ids(input.reportRecipientIds), ...(input.contactIds?.length ? { contactIds: ids(input.contactIds) } : {}), sendAt }));
 }

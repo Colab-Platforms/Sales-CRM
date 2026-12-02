@@ -8,9 +8,9 @@ export interface CustomerTemplate { id: string; name: string; language: string; 
 /** The template's fixed header, footer and button labels (they need nothing at send time). */
 export interface TemplateParts { header: string | null; footer: string | null; buttons: string[] }
 export interface ReportContact { id: string; name: string; phone: string; dailyReportEnabled: boolean }
-export interface SavedContacts { contacts: CustomerContact[]; total: number; truncated: boolean; reportRecipients: ReportContact[] }
+export interface SavedContacts { contacts: CustomerContact[]; total: number; truncated: boolean; reportRecipients: ReportContact[]; /** The caller's own private saved recipients (any number they chose; never anyone else's). */ privateContacts: CustomerContact[] }
 export interface PreviousContact extends CustomerContact { lastMessagedAt: string }
-export interface AddContactResult { outcome: "CREATED" | "SAVED_EXISTING"; contact: CustomerContact }
+export interface AddContactResult { outcome: "CREATED" | "SAVED_EXISTING" | "SAVED_PRIVATE"; contact: CustomerContact }
 export interface CustomerContact { id: string; name: string; phone: string }
 export interface CustomerPreview { ok: boolean; errors: string[]; text: string; parts?: TemplateParts; fields: CustomerTemplateField[]; values: { name: string; value: string }[]; reviewToken: string }
 
@@ -56,6 +56,7 @@ export interface CreateCustomerMessageInput {
   values: Record<string, string>;
   leadIds: string[];
   reportRecipientIds?: string[];
+  contactIds?: string[];
   sendAt: string | null;
   idempotencyKey: string;
   /** From the preview the user confirmed. */
@@ -81,6 +82,9 @@ export const customerMessageApi = {
   },
   async saveExistingContact(leadId: string): Promise<{ contact: CustomerContact; alreadySaved: boolean }> {
     return (await apiClient.post<ApiEnvelope<{ contact: CustomerContact; alreadySaved: boolean }>>("/report-automation/customer-messages/saved-contacts/existing", { leadId })).data.data;
+  },
+  async removePrivateContact(id: string): Promise<void> {
+    await apiClient.delete(`/report-automation/customer-messages/saved-contacts/private/${id}`);
   },
   async removeContact(leadId: string): Promise<void> {
     await apiClient.delete(`/report-automation/customer-messages/saved-contacts/${leadId}`);

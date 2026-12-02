@@ -21,10 +21,11 @@ const createSchema = z.object({
   values,
   leadIds: z.array(uuid, { error: "Select at least one recipient" }).max(100, { error: "At most 100 recipients per message" }),
   reportRecipientIds: z.array(uuid).max(100, { error: "At most 100 recipients per message" }).optional(),
+  contactIds: z.array(uuid).max(100, { error: "At most 100 recipients per message" }).optional(),
   sendAt: z.string().max(40).nullable().optional(),
   idempotencyKey: z.string().min(8, { error: "A request key is required" }).max(80),
   reviewToken: z.string({ error: "Preview the message before sending it" }).regex(/^[a-f0-9]{64}$/, { error: "Preview the message before sending it" }),
-}).refine((v) => v.leadIds.length + (v.reportRecipientIds?.length ?? 0) > 0, { error: "Select at least one recipient" });
+}).refine((v) => v.leadIds.length + (v.reportRecipientIds?.length ?? 0) + (v.contactIds?.length ?? 0) > 0, { error: "Select at least one recipient" });
 const savedListSchema = z.object({ search: z.string().trim().max(100).default("") });
 const addContactSchema = z.object({ name: z.string({ error: "Enter the contact's name." }).max(200), phone: z.string({ error: "Enter a WhatsApp number." }).max(40) });
 const saveExistingSchema = z.object({ leadId: uuid });
@@ -124,8 +125,8 @@ export const addSavedContact = async (req: AuthRequest, res: Response): Promise<
     const { error, value } = validateSchema(addContactSchema, req.body);
     if (error) return void sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
     const result = await contacts.add(req.user!, value);
-    const message = result.outcome === "CREATED" ? "Contact added" : `This number was already in the CRM as ${result.contact.name}. It is now a saved contact; no second record was created.`;
-    sendResponse(res, true, result, message, result.outcome === "CREATED" ? STATUS_CODES.CREATED : STATUS_CODES.OK);
+    const message = result.outcome === "CREATED" ? "Contact added" : result.outcome === "SAVED_PRIVATE" ? "Saved to your contacts. It is available only to you; no CRM record was created or changed." : `This number was already in the CRM as ${result.contact.name}. It is now a saved contact; no second record was created.`;
+    sendResponse(res, true, result, message, result.outcome === "SAVED_EXISTING" ? STATUS_CODES.OK : STATUS_CODES.CREATED);
   } catch (e: any) {
     fail(res, e);
   }
@@ -136,6 +137,16 @@ export const saveExistingContact = async (req: AuthRequest, res: Response): Prom
     const { error, value } = validateSchema(saveExistingSchema, req.body);
     if (error) return void sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
     sendResponse(res, true, await contacts.saveExisting(req.user!, value.leadId), "Saved", STATUS_CODES.OK);
+  } catch (e: any) {
+    fail(res, e);
+  }
+};
+
+export const removePrivateContact = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { error, value } = validateSchema(idSchema, req.params);
+    if (error) return void sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
+    sendResponse(res, true, await contacts.removePrivate(req.user!, value.id), "Removed from your saved contacts", STATUS_CODES.OK);
   } catch (e: any) {
     fail(res, e);
   }
