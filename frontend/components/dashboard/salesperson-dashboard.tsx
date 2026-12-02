@@ -1,4 +1,5 @@
-import { Users, TrendingUp, Target, Trophy } from "lucide-react";
+import Link from "next/link";
+import { Users, TrendingUp, Target, Trophy, PhoneCall } from "lucide-react";
 import { StatCard } from "./stat-card";
 import { StatusBreakdown } from "./status-breakdown";
 import { StatusBadge } from "./status-badge";
@@ -36,6 +37,24 @@ export function SalespersonDashboardView({ data }: { data: SalespersonDashboard 
           tone="emerald"
         />
       </div>
+
+      {data.pendingForCalling === undefined ? null : (
+        <Link href="/dashboard/leads?workingStatus=NEW" className="block rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" aria-label={`All Leads, pending for calling: ${data.pendingForCalling}. Open the list.`}>
+          <Card className="transition-transform hover:-translate-y-0.5">
+            <CardContent className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium">All Leads</p>
+                <p className="text-sm text-muted-foreground">Pending for Calling</p>
+                <p className="mt-3 font-heading text-4xl leading-none font-normal tracking-tight tabular-nums">{data.pendingForCalling.toLocaleString("en-IN")}</p>
+                {data.pendingForCalling === 0 ? <p className="mt-2 text-xs text-muted-foreground">No leads are waiting for a call right now.</p> : null}
+              </div>
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-highlight-foreground text-highlight">
+                <PhoneCall className="size-5" />
+              </div>
+            </CardContent>
+          </Card>
+        </Link>
+      )}
 
       {/* the incentive plan reads live payroll-style data: not part of the demo */}
       {demo ? null : <MyIncentivePlan />}

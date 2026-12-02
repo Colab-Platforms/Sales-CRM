@@ -4,6 +4,7 @@ import { loadShopifyConfig } from "../shopify/shopify.config.js";
 import { listOrdersForDisplay } from "../shopify/shopify.orders.js";
 import { confirmationTagFor } from "../orders/orders.confirmation.js";
 import { tagSearchClause } from "../orders/orders.tags.js";
+import type { OrderRow } from "./incentives.calc.js";
 import { toLiveOrder } from "../orders/orders.dashboard.live.source.js";
 
 // ORDER TOTAL AND DELIVERY FROM THE ORDER TAG. A salesperson's orders are the Shopify orders that carry their "CRM Confirmed by <name>" tag, and their delivery result is worked out from the Shopify orders that carry their
@@ -22,9 +23,14 @@ export interface TagDelivery {
   prepaid: number;
   /** Tagged orders per IST calendar day (YYYY-MM-DD) they were placed on. */
   byDay: Record<string, number>;
+  /** Every counted order, newest first, for the "show me the data" view. */
+  rows: OrderRow[];
 }
 
 interface TaggedOrder {
+  number: string;
+  customer: string | null;
+  cents: number;
   status: OrderStatus;
   mode: "COD" | "PREPAID" | null;
   day: string;
@@ -40,17 +46,19 @@ const cache = new Map<string, { at: number; value: Promise<TagDelivery> }>();
 
 /** Pure: counts one person's tagged orders by delivery state, payment mode and day. */
 export function tallyDelivery(orders: readonly TaggedOrder[]): TagDelivery {
-  const t: TagDelivery = { total: 0, delivered: 0, returned: 0, inTransit: 0, notDispatched: 0, prepaid: 0, byDay: {} };
-  for (const { status: s, mode, day } of orders) {
+  const t: TagDelivery = { total: 0, delivered: 0, returned: 0, inTransit: 0, notDispatched: 0, prepaid: 0, byDay: {}, rows: [] };
+  for (const { status: s, mode, day, number, customer, cents } of orders) {
     if (s === OrderStatus.CANCELLED || s === OrderStatus.REFUNDED) continue;
     t.total++;
     if (mode === "PREPAID") t.prepaid++;
     t.byDay[day] = (t.byDay[day] ?? 0) + 1;
+    t.rows.push({ number, date: day, customer, total: cents / 100, mode, status: s });
     if (s === OrderStatus.DELIVERED) t.delivered++;
     else if (s === OrderStatus.RETURNED) t.returned++;
     else if (s === OrderStatus.SHIPPED || s === OrderStatus.OUT_FOR_DELIVERY) t.inTransit++;
     else t.notDispatched++;
   }
+  t.rows.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   return t;
 }
 
@@ -65,7 +73,7 @@ async function loadOne(client: ShopifyClient, name: string, start: Date, end: Da
       const at = new Date(item.createdAt);
       if (at >= start && at < end) {
         const o = toLiveOrder(item, TZ);
-        seen.set(item.externalId, { status: o.status, mode: o.paymentMode, day: o.localDate });
+        seen.set(item.externalId, { number: o.name, customer: o.customerName, cents: o.totalCents, status: o.status, mode: o.paymentMode, day: o.localDate });
       }
     }
     after = res.endCursor;

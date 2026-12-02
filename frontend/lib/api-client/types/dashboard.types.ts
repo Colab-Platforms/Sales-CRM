@@ -27,6 +27,8 @@ export interface RecentLead {
 export interface SalespersonDashboard {
   role: "SALESPERSON";
   totalLeads: number;
+  /** Own leads still waiting for a first call (NEW). Optional so an older server just hides the card. */
+  pendingForCalling?: number;
   statusCounts: StatusCounts;
   recentLeads: RecentLead[];
 }
