@@ -21,6 +21,7 @@ import type {
   UpdateGroupPayload,
   AddSalespersonPayload,
   AddExistingMemberPayload,
+  DeleteUsersResult,
 } from "../types/admin.types";
 
 export function useCreateManagerMutation() {
@@ -41,6 +42,18 @@ export function useUpdateManagerMutation() {
     mutationFn: ({ id, payload }) => adminApi.updateManager(id, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: adminKeys.managers() });
+    },
+  });
+}
+
+export function useDeleteUsersMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation<DeleteUsersResult, unknown, string[]>({
+    mutationFn: (ids) => adminApi.deleteUsers(ids),
+    // Lists, group member pickers and anything else under the admin keys must stop showing deleted accounts.
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: adminKeys.all });
     },
   });
 }

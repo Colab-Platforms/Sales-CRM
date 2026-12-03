@@ -28,6 +28,8 @@ import {
   addNewSalespersonToGroup,
   addExistingSalespersonToGroup,
   removeSalespersonFromGroup,
+  deleteUsers,
+  deleteUser,
 } from "./admin.controller.js";
 import { requireAuth, requireRole } from "@/middlewares/auth.js";
 import { Role } from "../../../generated/prisma/enums.js";
@@ -47,6 +49,10 @@ router.get("/managers/:id", adminOrHr, getManager);
 router.patch("/managers/:id", adminOnly, updateManager);
 router.delete("/managers/:id", adminOnly, deactivateManager);
 router.patch("/managers/:id/password", adminOnly, resetManagerPassword);
+
+// Soft delete of any user account(s): ADMIN only. The bulk route must stay before /users/:id.
+router.post("/users/bulk-delete", adminOnly, deleteUsers);
+router.delete("/users/:id", adminOnly, deleteUser);
 
 // HR accounts: ADMIN only.
 router.post("/hr", adminOnly, createHr);

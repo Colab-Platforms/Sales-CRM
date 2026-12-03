@@ -11,6 +11,7 @@ enum Role {
 enum UserStatus {
   ACTIVE
   INACTIVE
+  DELETED
 
   @@map("user_status")
 }

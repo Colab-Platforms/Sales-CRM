@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/hooks/useAuth";
+import { BulkDeleteBar, DeleteUsersDialog, HeaderCheckbox, RowCheckbox, RowDeleteButton, type SelectableUser, type UserSelection } from "@/components/users/user-delete";
 import { toast } from "sonner";
 import { KeyRound, UserPlus, Users } from "lucide-react";
 import { adminsQueryOptions, adminSalespersonsQueryOptions, hrQueryOptions, managersQueryOptions } from "@/lib/api-client/queries/admin.queries";
@@ -448,7 +450,7 @@ function CreateAdminModalContent({ onDone }: { onDone: () => void }) {
   );
 }
 
-function AdminRow({ admin }: { admin: AdminUser }) {
+function AdminRow({ admin, selection }: { admin: AdminUser; selection: UserSelection }) {
   const isActive = admin.status === "ACTIVE";
   const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
   const resetAdminPassword = useResetAdminPasswordMutation();
@@ -456,7 +458,10 @@ function AdminRow({ admin }: { admin: AdminUser }) {
   return (
     <>
       <TableRow>
-        <TableCell className="pl-5 font-semibold">{admin.name}</TableCell>
+        <TableCell className="w-10 pl-5">
+          <RowCheckbox user={admin} selection={selection} />
+        </TableCell>
+        <TableCell className="font-semibold">{admin.name}</TableCell>
         <TableCell className="text-muted-foreground">{admin.username}</TableCell>
         <TableCell>{admin.email ?? "—"}</TableCell>
         <TableCell>{admin.phone ?? "—"}</TableCell>
@@ -464,10 +469,13 @@ function AdminRow({ admin }: { admin: AdminUser }) {
           <Badge variant={isActive ? "default" : "secondary"}>{isActive ? "Active" : "Inactive"}</Badge>
         </TableCell>
         <TableCell className="pr-5 text-right">
-          <Button size="sm" variant="outline" onClick={() => setIsPasswordDialogOpen(true)}>
-            <KeyRound />
-            Change Password
-          </Button>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="outline" onClick={() => setIsPasswordDialogOpen(true)}>
+              <KeyRound />
+              Change Password
+            </Button>
+            <RowDeleteButton user={admin} selection={selection} />
+          </div>
         </TableCell>
       </TableRow>
 
@@ -497,7 +505,7 @@ function AdminRow({ admin }: { admin: AdminUser }) {
   );
 }
 
-function HrRow({ hr }: { hr: HrUser }) {
+function HrRow({ hr, selection }: { hr: HrUser; selection: UserSelection }) {
   const isActive = hr.status === "ACTIVE";
   const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
   const resetHrPassword = useResetHrPasswordMutation();
@@ -505,17 +513,23 @@ function HrRow({ hr }: { hr: HrUser }) {
   return (
     <>
       <TableRow>
-        <TableCell className="pl-5 font-semibold">{hr.name}</TableCell>
+        <TableCell className="w-10 pl-5">
+          <RowCheckbox user={hr} selection={selection} />
+        </TableCell>
+        <TableCell className="font-semibold">{hr.name}</TableCell>
         <TableCell className="text-muted-foreground">{hr.username}</TableCell>
         <TableCell>{hr.phone ?? "—"}</TableCell>
         <TableCell>
           <Badge variant={isActive ? "default" : "secondary"}>{isActive ? "Active" : "Inactive"}</Badge>
         </TableCell>
         <TableCell className="pr-5 text-right">
-          <Button size="sm" variant="outline" onClick={() => setIsPasswordDialogOpen(true)}>
-            <KeyRound />
-            Change Password
-          </Button>
+          <div className="flex justify-end gap-2">
+            <Button size="sm" variant="outline" onClick={() => setIsPasswordDialogOpen(true)}>
+              <KeyRound />
+              Change Password
+            </Button>
+            <RowDeleteButton user={hr} selection={selection} />
+          </div>
         </TableCell>
       </TableRow>
 
@@ -930,7 +944,7 @@ function EditSalespersonModalContent({
   );
 }
 
-function SalespersonRow({ salesperson, managers }: { salesperson: SalespersonUser; managers: ManagerUser[] }) {
+function SalespersonRow({ salesperson, managers, selection }: { salesperson: SalespersonUser; managers: ManagerUser[]; selection: UserSelection }) {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
   const updateSalesperson = useUpdateSalespersonMutation();
@@ -940,7 +954,10 @@ function SalespersonRow({ salesperson, managers }: { salesperson: SalespersonUse
   return (
     <>
       <TableRow>
-        <TableCell className="pl-5 font-semibold">{salesperson.name}</TableCell>
+        <TableCell className="w-10 pl-5">
+          <RowCheckbox user={salesperson} selection={selection} />
+        </TableCell>
+        <TableCell className="font-semibold">{salesperson.name}</TableCell>
         <TableCell className="text-muted-foreground">{salesperson.username}</TableCell>
         <TableCell>{salesperson.phone ?? "—"}</TableCell>
         <TableCell>{salesperson.reportingManager?.name ?? "—"}</TableCell>
@@ -985,6 +1002,7 @@ function SalespersonRow({ salesperson, managers }: { salesperson: SalespersonUse
                 {updateSalesperson.isPending ? "Reactivating..." : "Reactivate"}
               </Button>
             )}
+            <RowDeleteButton user={salesperson} selection={selection} />
           </div>
         </TableCell>
       </TableRow>
@@ -1118,7 +1136,7 @@ function EditManagerModalContent({
   );
 }
 
-function ManagerRow({ manager }: { manager: ManagerUser }) {
+function ManagerRow({ manager, selection }: { manager: ManagerUser; selection: UserSelection }) {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
   const deactivateManager = useDeactivateManagerMutation();
@@ -1130,7 +1148,10 @@ function ManagerRow({ manager }: { manager: ManagerUser }) {
   return (
     <>
       <TableRow>
-        <TableCell className="pl-5 font-semibold">{manager.name}</TableCell>
+        <TableCell className="w-10 pl-5">
+          <RowCheckbox user={manager} selection={selection} />
+        </TableCell>
+        <TableCell className="font-semibold">{manager.name}</TableCell>
         <TableCell className="text-muted-foreground">{manager.username}</TableCell>
         <TableCell>{manager.phone ?? "—"}</TableCell>
         <TableCell>
@@ -1177,6 +1198,7 @@ function ManagerRow({ manager }: { manager: ManagerUser }) {
                 {updateManager.isPending ? "Reactivating..." : "Reactivate"}
               </Button>
             )}
+            <RowDeleteButton user={manager} selection={selection} />
           </div>
         </TableCell>
       </TableRow>
@@ -1228,6 +1250,24 @@ function UsersAdminView() {
   const [isAddAdminOpen, setIsAddAdminOpen] = useState(false);
   const { data: admins, isPending: isAdminsPending, error: adminsError } = useQuery(adminsQueryOptions());
 
+  // Delete selection, shared by all four tables (any role). Only users still present in a loaded list count, so a stale id can never be deleted.
+  const currentUserId = useAuth().user?.id;
+  const [picked, setPicked] = useState<Record<string, SelectableUser>>({});
+  const [pendingDelete, setPendingDelete] = useState<SelectableUser[] | null>(null);
+  const managersForSelect: SelectableUser[] = managers ?? [];
+  const adminsForSelect: SelectableUser[] = admins ?? [];
+  const hrUsersForSelect: SelectableUser[] = hrUsers ?? [];
+  const salespersonsForSelect: SelectableUser[] = salespersons ?? [];
+  const allUsers = [...managersForSelect, ...adminsForSelect, ...hrUsersForSelect, ...salespersonsForSelect];
+  const selected = allUsers.filter((u) => picked[u.id] && u.id !== currentUserId).map((u) => ({ id: u.id, name: u.name, role: u.role }));
+  const selection: UserSelection = {
+    currentUserId,
+    isSelected: (id) => Boolean(picked[id]),
+    toggle: (u) => setPicked((p) => { const n = { ...p }; if (n[u.id]) delete n[u.id]; else n[u.id] = { id: u.id, name: u.name, role: u.role }; return n; }),
+    setMany: (users, on) => setPicked((p) => { const n = { ...p }; for (const u of users) { if (on) n[u.id] = { id: u.id, name: u.name, role: u.role }; else delete n[u.id]; } return n; }),
+    requestDelete: (users) => setPendingDelete(users.map((u) => ({ id: u.id, name: u.name, role: u.role }))),
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -1253,6 +1293,13 @@ function UsersAdminView() {
             </Button>
           </>
         }
+      />
+
+      {selected.length > 0 ? <BulkDeleteBar selected={selected} all={allUsers} selection={selection} onClear={() => setPicked({})} /> : null}
+      <DeleteUsersDialog
+        users={pendingDelete}
+        onClose={() => setPendingDelete(null)}
+        onDeleted={(ids) => setPicked((p) => { const n = { ...p }; for (const id of ids) delete n[id]; return n; })}
       />
 
       {/* Add Admin Dialog */}
@@ -1304,7 +1351,8 @@ function UsersAdminView() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="pl-5">Name</TableHead>
+                  <HeaderCheckbox users={managersForSelect} selection={selection} label="Managers" />
+                  <TableHead>Name</TableHead>
                   <TableHead>Username</TableHead>
                   <TableHead>Phone</TableHead>
                   <TableHead>Status</TableHead>
@@ -1314,7 +1362,7 @@ function UsersAdminView() {
               <TableBody>
                 {managers && managers.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="py-14 text-center">
+                    <TableCell colSpan={6} className="py-14 text-center">
                       <div className="flex flex-col items-center justify-center gap-2">
                         <Users className="size-9 text-muted-foreground/40" />
                         <p className="font-heading text-lg font-bold">No managers yet</p>
@@ -1329,7 +1377,7 @@ function UsersAdminView() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  managers?.map((manager) => <ManagerRow key={manager.id} manager={manager} />)
+                  managers?.map((manager) => <ManagerRow key={manager.id} manager={manager} selection={selection} />)
                 )}
               </TableBody>
             </Table>
@@ -1359,7 +1407,8 @@ function UsersAdminView() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="pl-5">Name</TableHead>
+                  <HeaderCheckbox users={adminsForSelect} selection={selection} label="Admins" />
+                  <TableHead>Name</TableHead>
                   <TableHead>Username</TableHead>
                   <TableHead>Email</TableHead>
                   <TableHead>Phone</TableHead>
@@ -1367,7 +1416,7 @@ function UsersAdminView() {
                   <TableHead className="pr-5 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>{admins?.map((admin) => <AdminRow key={admin.id} admin={admin} />)}</TableBody>
+              <TableBody>{admins?.map((admin) => <AdminRow key={admin.id} admin={admin} selection={selection} />)}</TableBody>
             </Table>
           )}
         </CardContent>
@@ -1395,7 +1444,8 @@ function UsersAdminView() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="pl-5">Name</TableHead>
+                  <HeaderCheckbox users={hrUsersForSelect} selection={selection} label="HR" />
+                  <TableHead>Name</TableHead>
                   <TableHead>Username</TableHead>
                   <TableHead>Phone</TableHead>
                   <TableHead>Status</TableHead>
@@ -1405,7 +1455,7 @@ function UsersAdminView() {
               <TableBody>
                 {hrUsers && hrUsers.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="py-14 text-center">
+                    <TableCell colSpan={6} className="py-14 text-center">
                       <div className="flex flex-col items-center justify-center gap-2">
                         <Users className="size-9 text-muted-foreground/40" />
                         <p className="font-heading text-lg font-bold">No HR users yet</p>
@@ -1420,7 +1470,7 @@ function UsersAdminView() {
                     </TableCell>
                   </TableRow>
                 ) : (
-                  hrUsers?.map((hr) => <HrRow key={hr.id} hr={hr} />)
+                  hrUsers?.map((hr) => <HrRow key={hr.id} hr={hr} selection={selection} />)
                 )}
               </TableBody>
             </Table>
@@ -1453,7 +1503,8 @@ function UsersAdminView() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="pl-5">Name</TableHead>
+                  <HeaderCheckbox users={salespersonsForSelect} selection={selection} label="Salespersons" />
+                  <TableHead>Name</TableHead>
                   <TableHead>Username</TableHead>
                   <TableHead>Phone</TableHead>
                   <TableHead>Reporting Manager</TableHead>
@@ -1464,7 +1515,7 @@ function UsersAdminView() {
               <TableBody>
                 {salespersons && salespersons.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="py-14 text-center">
+                    <TableCell colSpan={7} className="py-14 text-center">
                       <div className="flex flex-col items-center justify-center gap-2">
                         <Users className="size-9 text-muted-foreground/40" />
                         <p className="font-heading text-lg font-bold">No salespersons yet</p>
@@ -1480,7 +1531,7 @@ function UsersAdminView() {
                   </TableRow>
                 ) : (
                   salespersons?.map((salesperson) => (
-                    <SalespersonRow key={salesperson.id} salesperson={salesperson} managers={managers ?? []} />
+                    <SalespersonRow key={salesperson.id} salesperson={salesperson} managers={managers ?? []} selection={selection} />
                   ))
                 )}
               </TableBody>
