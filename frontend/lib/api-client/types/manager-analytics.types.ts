@@ -36,6 +36,10 @@ export interface SalespersonStats extends CallCounts, SalesCounts {
   accountStatus: string;
   workStatus: string;
   leads: number;
+  /** Own leads still waiting for a first call, right now. Optional so an older server just shows a dash. */
+  pendingForCalling?: number;
+  /** Every lead this person owns in the Leads list, all time. Optional so an older server just hides the cards. */
+  totalLeadsAllTime?: number;
   contacted: number;
   interested: number;
   converted: number;

@@ -20,7 +20,7 @@ type Db = typeof PrismaSingleton;
 export const PAGE_ROWS = 1000;
 
 /** The list filters an Excel export may carry (the same names and validation as the Abandoned Leads list). Anything else is dropped. */
-const FILTER_KEYS = ["search", "status", "type", "assignment", "managerId", "salespersonId", "workingStatus", "lead", "contact", "assignee", "lastAction", "valueMin", "valueMax", "items", "dateRange", "dateFrom", "dateTo", "bucket"] as const;
+const FILTER_KEYS = ["search", "status", "type", "assignment", "managerId", "salespersonId", "workingStatus", "pending", "lead", "contact", "assignee", "lastAction", "valueMin", "valueMax", "items", "dateRange", "dateFrom", "dateTo", "bucket"] as const;
 
 /** The most leads an explicit selection (ticked rows) can carry; a bigger selection is made with "select all matching", which sends the filters instead. */
 export const MAX_SELECTED_LEADS = 2000;

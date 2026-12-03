@@ -51,6 +51,7 @@ const listQuerySchema = z
     managerId: optional(z.uuid()),
     salespersonId: optional(z.uuid()),
     workingStatus: optional(z.enum(LeadWorkingStatus, { error: "Invalid lead status" })),
+    pending: optional(z.enum(["true"], { error: "pending must be true" })),
     bucket: optional(z.enum(["TODAY"], { error: "bucket must be TODAY" })),
     aiAgent: optional(z.enum(["ONLY", "EXCLUDE"], { error: "aiAgent must be ONLY or EXCLUDE" })),
     aiAgentIntent: optional(z.enum(["ALREADY_ORDERED", "INTERESTED"], { error: "aiAgentIntent must be ALREADY_ORDERED or INTERESTED" })),
