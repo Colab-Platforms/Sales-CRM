@@ -13,6 +13,8 @@ export interface AbandonedLeadsUrlState {
   salespersonId?: string;
   /** "UNASSIGNED_TELECALLER" = leads still waiting for a telecaller. */
   assignment?: Extract<AbandonmentAssignmentFilter, "UNASSIGNED_TELECALLER">;
+  /** Only leads still pending their first call (status New or Assigned). */
+  pending?: boolean;
 }
 
 export function abandonedLeadsHref(state: Partial<AbandonedLeadsUrlState> = {}): string {
@@ -20,6 +22,7 @@ export function abandonedLeadsHref(state: Partial<AbandonedLeadsUrlState> = {}):
   if (state.range && state.range !== DEFAULT_RANGE) q.set("range", state.range);
   if (state.salespersonId && UUID.test(state.salespersonId)) q.set("salespersonId", state.salespersonId);
   if (state.assignment === "UNASSIGNED_TELECALLER") q.set("assignment", state.assignment);
+  if (state.pending) q.set("pending", "true");
   const text = q.toString();
   return text ? `/dashboard/abandoned-leads?${text}` : "/dashboard/abandoned-leads";
 }
@@ -34,5 +37,6 @@ export function parseAbandonedLeadsUrl(params: URLSearchParams): AbandonedLeadsU
     salespersonId,
     // a named telecaller and "no telecaller" cannot both apply
     assignment: !salespersonId && params.get("assignment") === "UNASSIGNED_TELECALLER" ? "UNASSIGNED_TELECALLER" : undefined,
+    pending: params.get("pending") === "true",
   };
 }

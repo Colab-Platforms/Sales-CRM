@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Users, TrendingUp, Target, Trophy, PhoneCall } from "lucide-react";
+import { abandonedLeadsHref } from "@/lib/abandoned-leads-href";
 import { StatCard } from "./stat-card";
 import { StatusBreakdown } from "./status-breakdown";
 import { StatusBadge } from "./status-badge";
@@ -39,7 +40,7 @@ export function SalespersonDashboardView({ data }: { data: SalespersonDashboard 
       </div>
 
       {data.pendingForCalling === undefined ? null : (
-        <Link href="/dashboard/leads?workingStatus=NEW" className="block rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" aria-label={`All Leads, pending for calling: ${data.pendingForCalling}. Open the list.`}>
+        <Link href={abandonedLeadsHref({ range: "all", pending: true })} className="block rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" aria-label={`All Leads, pending for calling: ${data.pendingForCalling}. Open the list.`}>
           <Card className="transition-transform hover:-translate-y-0.5">
             <CardContent className="flex items-center justify-between gap-4">
               <div>
