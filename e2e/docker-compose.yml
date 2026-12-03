@@ -18,6 +18,8 @@ services:
       - "127.0.0.1:5545:5545" # websocket proxy (published here because it shares this container's network)
     tmpfs:
       - /var/lib/postgresql/data
+    volumes:
+      - ./db-init:/docker-entrypoint-initdb.d:ro # creates the "iso" role some db-tests connect as
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d crm_iso -p 5544"]
       interval: 2s

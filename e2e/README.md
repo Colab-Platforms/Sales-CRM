@@ -104,6 +104,7 @@ If you find a bug you cannot fix now, write the test for the **correct** behavio
 - `journeys/tickets`: Salesperson raises, Manager triages and replies, Salesperson reopens and closes.
 - `journeys/recruitment`: HR creates job and application, duplicate mobile refused, Recruiter sees only assigned.
 - `journeys/users`: HR adds a Salesperson who can sign in; username rule.
+- `journeys/dashboard`: Salesperson "All Leads / Pending for Calling" card opens the filtered leads list; Manager has no such card.
 - `journeys/role-redirects`: a role typing a URL it must not use is sent to its home page (rules live in `frontend/lib/route-access.ts`).
 
 **Not covered yet** (good first tasks): orders and payments, refunds, Shiprocket, WhatsApp, report automation, lead import/bulk assign/calling, dashboard numbers.
