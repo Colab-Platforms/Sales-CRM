@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma.js";
+import { ttlCache } from "@/utils/ttlCache.js";
 import { ApiError } from "@/utils/apiError.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
 import type { AuthUser } from "@/middlewares/auth.js";
@@ -94,7 +95,14 @@ const LIST_SELECT = {
   recoveryActions: { select: { type: true, status: true, createdAt: true }, orderBy: { createdAt: "desc" as const }, take: 1 },
 } satisfies Prisma.AbandonmentSelect;
 
+// A list row only offers its recordings (attempts are counted by _count above); the detail view still gets every call.
+const PAGE_SELECT = {
+  ...LIST_SELECT,
+  lead: { select: { ...LIST_SELECT.lead.select, calls: { ...LIST_SELECT.lead.select.calls, where: { recording: { is: { recordingUrl: { not: null } } } } } } },
+} satisfies Prisma.AbandonmentSelect;
+
 const ITEM_OPTIONS_SCAN_LIMIT = 5000;
+const itemOptionRows = ttlCache<{ id: string; cartSnapshot: Prisma.JsonValue }[]>(10 * 60_000);
 /** The most abandoned leads one "Select all" can pick (a bulk assign of more than this is split by narrowing the filter). */
 export const MAX_SELECT_ALL = 1000;
 
@@ -168,7 +176,7 @@ class AbandonmentService {
     const [rows, totalItems, counts] = await Promise.all([
       this.db.abandonment.findMany({
         where,
-        select: LIST_SELECT,
+        select: PAGE_SELECT,
         // Newest abandoned carts first
         orderBy: [{ detectedAt: "desc" }, { createdAt: "desc" }],
         skip: (query.page - 1) * query.pageSize,
@@ -218,12 +226,15 @@ class AbandonmentService {
 
   async listItemOptions(user: AuthUser, search?: string): Promise<{ items: ItemOption[] }> {
     const leadScope = this.scopeWhere(user);
-    const rows = await this.db.abandonment.findMany({
-      where: Object.keys(leadScope).length > 0 ? { lead: leadScope } : {},
-      select: { id: true, cartSnapshot: true },
-      orderBy: { detectedAt: "desc" },
-      take: ITEM_OPTIONS_SCAN_LIMIT,
-    });
+    // A filter dropdown: the product names change rarely, and reading 5,000 carts on every open is expensive.
+    const rows = await itemOptionRows(this.db, JSON.stringify(leadScope), () =>
+      this.db.abandonment.findMany({
+        where: Object.keys(leadScope).length > 0 ? { lead: leadScope } : {},
+        select: { id: true, cartSnapshot: true },
+        orderBy: { detectedAt: "desc" },
+        take: ITEM_OPTIONS_SCAN_LIMIT,
+      }),
+    );
     return { items: aggregateItemOptions(rows, search) };
   }
 

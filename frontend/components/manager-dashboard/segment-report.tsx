@@ -273,7 +273,7 @@ export function SegmentReportSection({ query }: { query: AnalyticsQuery }) {
     queryKey: ["manager", "analytics", "segment", query, page],
     queryFn: ({ signal }) => managerAnalyticsApi.segmentReport(query, page, PAGE_SIZE, signal),
     placeholderData: keepPreviousData,
-    refetchInterval: 60_000,
+    refetchInterval: 5 * 60_000,
   });
 
   return (

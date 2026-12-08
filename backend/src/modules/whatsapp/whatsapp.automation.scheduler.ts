@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 // E7.6 Lifecycle Automation - the two time-based automations (PAYMENT_PENDING, FOLLOW_UP_DUE) are
 // not a single discrete transition the way an order becoming CONFIRMED/SHIPPED/... is, so they are
 // driven by a periodic sweep instead - same in-process setInterval shape as
@@ -101,7 +102,7 @@ export function startLifecycleAutomationScheduler(intervalMs = DEFAULT_INTERVAL_
     }
   };
 
-  const timer = setInterval(() => void tick(), intervalMs);
+  const timer = jobInterval(() => void tick(), intervalMs);
   timer.unref();
   return { tick, stop: () => clearInterval(timer) };
 }

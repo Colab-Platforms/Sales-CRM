@@ -36,7 +36,7 @@ export function exportScope(job: RecordingExport): string {
   return job.filtered ? `${range} · filtered` : range;
 }
 
-/** The user's exports (one request, polled every 2 s while one is running and every 5 s while the server cannot be reached), filtered to one kind. */
+/** The user's exports (one request, polled every 2 s while one is running and every 30 s while the server cannot be reached, giving up after 20 failures), filtered to one kind. */
 /** "leads" = the Abandoned Leads list's own exports (the default), "recordings" = the Call Recordings screen's. Each screen lists only its own. */
 export type ExportScope = "leads" | "recordings";
 
@@ -44,7 +44,7 @@ export function useExports(kind: RecordingExportKind, scope: ExportScope = "lead
   const query = useQuery({
     queryKey: EXPORTS_KEY,
     queryFn: () => abandonmentRecordingsApi.listExports(),
-    refetchInterval: (q) => (q.state.error ? 5000 : q.state.data?.some(isActive) ? 2000 : false),
+    refetchInterval: (q) => (q.state.error ? (q.state.errorUpdateCount < 20 ? 30_000 : false) : q.state.data?.some(isActive) ? 2000 : false),
     staleTime: 0,
     retry: 2,
   });

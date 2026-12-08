@@ -16,7 +16,7 @@ export function myFollowUpsQueryOptions() {
     enabled: () => useAuthStore.getState().user?.role !== "HR",
     // No push channel exists, so reminders come from polling; the browser-side clock does the
     // exact-minute timing between polls.
-    refetchInterval: 30_000,
-    refetchIntervalInBackground: true,
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: "always", // coming back from a hidden or idle tab loads new reminders at once
   });
 }

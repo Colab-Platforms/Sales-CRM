@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 import type { WebhookStore } from "./shopify.webhook.store.js";
 
 // A small in-process retry loop over the webhook_events table. It picks up deliveries that were recorded but not
@@ -34,7 +35,7 @@ export function startWebhookWorker({ store, process, intervalMs = 30_000, batchS
     return handled;
   };
 
-  const timer = setInterval(() => void tick(), intervalMs);
+  const timer = jobInterval(() => void tick(), intervalMs);
   timer.unref();
   return { tick, stop: () => clearInterval(timer) };
 }

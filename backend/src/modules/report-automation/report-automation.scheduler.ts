@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 import { logger } from "@/utils/logger.js";
 import ReportAutomationService from "./report-automation.service.js";
 import { runCustomerMessagesDue } from "./report-automation.customer-message.controller.js";
@@ -30,7 +31,7 @@ export async function reportAutomationTick(service: ReportAutomationService = ne
 export function startReportAutomationScheduler(): NodeJS.Timeout {
   const service = new ReportAutomationService();
   void reportAutomationTick(service); // catch up immediately after a start / restart
-  const timer = setInterval(() => void reportAutomationTick(service), TICK_MS);
+  const timer = jobInterval(() => void reportAutomationTick(service), TICK_MS);
   timer.unref?.();
   return timer;
 }

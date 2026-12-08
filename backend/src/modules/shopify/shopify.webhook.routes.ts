@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 import { Router } from "express";
 import { prisma } from "@/lib/prisma.js";
 import { logger } from "@/utils/logger.js";
@@ -118,7 +119,7 @@ export function startShopifyCatchUp() {
   });
   // First pass shortly after start (picks up what was missed while the server was down), then on the interval.
   const first = setTimeout(() => void runner.tick(), 60_000);
-  const timer = setInterval(() => void runner.tick(), config.intervalMinutes * 60_000);
+  const timer = jobInterval(() => void runner.tick(), config.intervalMinutes * 60_000);
   first.unref();
   timer.unref();
   logger.info(`Shopify catch-up started (every ${config.intervalMinutes} min, look-back ${config.lookbackHours} h)`);

@@ -39,6 +39,13 @@ describe("canonical checkouts: range boundaries", () => {
       const a = await cachedDuplicateCheckoutIds(tx as never, { start });
       const b = await cachedDuplicateCheckoutIds(tx as never, { start: at(60) });
       assert.ok(b.length > a.length, "the earlier start covers more rows and is computed on its own");
+
+      // a re-entry that arrives while the list is cached is hidden on the very next look
+      const known = await cachedDuplicateCheckoutIds(tx as never, { start: at(-1) });
+      const late = await tx.abandonment.create({ data: { leadId: lead.id, type: "CHECKOUT", detectedAt: at(33 * 50 + 5), referenceId: "r-late", cartSnapshot: { itemNames: ["Paan"], itemCount: 1, cartValue: "499" } } });
+      const after = await cachedDuplicateCheckoutIds(tx as never, { start: at(-1) });
+      assert.deepEqual([...after].sort(), (await duplicateCheckoutIds(tx as never, { start: at(-1), end: new Date(Date.now() + 86_400_000) })).sort(), "patched list equals a full read");
+      assert.ok(!known.includes(late.id) && after.includes(late.id), "the new re-entry (55 min after its canonical row) is hidden at once");
     });
   });
 });

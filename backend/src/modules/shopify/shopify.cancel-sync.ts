@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 import type { Prisma } from "../../../generated/prisma/client.js";
 import { ActivitySource, ActivityType, OrderStatus } from "../../../generated/prisma/enums.js";
 import { logger } from "@/utils/logger.js";
@@ -177,7 +178,7 @@ export function startCancelSyncJob(db: CancelSyncDb, config: CancelSyncConfig | 
     }
   };
   const first = setTimeout(() => void tick(), 90_000);
-  const timer = setInterval(() => void tick(), config.intervalMinutes * 60_000);
+  const timer = jobInterval(() => void tick(), config.intervalMinutes * 60_000);
   first.unref();
   timer.unref();
   logger.info(`Shopify cancel sync started (every ${config.intervalMinutes} min, look-back ${config.lookbackHours} h)`);

@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 import { Buffer } from "node:buffer";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
@@ -5,7 +6,7 @@ import { pipeline } from "node:stream/promises";
 import type { Response } from "express";
 import { prisma } from "@/lib/prisma.js";
 import { Prisma } from "../../../generated/prisma/client.js";
-import { getQueue } from "@/lib/queue.js";
+import { getQueue, wakeWorkers, wakeWorkersPeriodically, WORKER_POLL_SECONDS } from "@/lib/queue.js";
 import { logger } from "@/utils/logger.js";
 import { ApiError } from "@/utils/apiError.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
@@ -470,6 +471,7 @@ export async function enqueueExport(jobId: string, options: { delaySeconds?: num
   const boss = await getQueue();
   // A long job: the default 15-minute expiry would hand a still-running export to a second worker (the claim in the repo would refuse it, but there is no point).
   await boss.send(exportQueueName(), { jobId }, { expireInSeconds: 6 * 3600, ...(options.delaySeconds ? { startAfter: options.delaySeconds } : {}) });
+  await wakeWorkers(exportQueueName());
 }
 
 export interface ExportWorkerDeps {
@@ -529,7 +531,7 @@ export async function startRecordingExportWorker(fetchFile: RecordingFetcher = f
   await ensureQueue();
   const boss = await getQueue();
   const deps = defaultWorkerDeps(fetchFile);
-  await boss.work<{ jobId: string }>(exportQueueName(), { batchSize: 1, localConcurrency: exportConfig.workers() }, async (jobs) => {
+  await boss.work<{ jobId: string }>(exportQueueName(), { batchSize: 1, localConcurrency: exportConfig.workers(), pollingIntervalSeconds: WORKER_POLL_SECONDS }, async (jobs) => {
     for (const job of jobs) {
       try {
         const outcome = await processExportJob(deps, job.data.jobId);
@@ -540,6 +542,7 @@ export async function startRecordingExportWorker(fetchFile: RecordingFetcher = f
       }
     }
   });
+  wakeWorkersPeriodically(exportQueueName());
   logger.info("[recording-export] worker registered");
   // Anything that was running when the previous process stopped is handed back at once instead of waiting for the next maintenance tick.
   await recordingExportMaintenance().catch((error) => logger.warn(`[recording-export] startup recovery failed: ${error instanceof Error ? error.message.slice(0, 120) : "unknown"}`));
@@ -585,7 +588,7 @@ export async function recordingExportMaintenance(
 
 export function startRecordingExportMaintenance(): NodeJS.Timeout {
   const tick = () => void recordingExportMaintenance().catch((error) => logger.warn(`[recording-export] maintenance failed: ${error instanceof Error ? error.message.slice(0, 120) : "unknown"}`));
-  const timer = setInterval(tick, CLEANUP_TICK_MS);
+  const timer = jobInterval(tick, CLEANUP_TICK_MS);
   timer.unref?.();
   return timer;
 }
