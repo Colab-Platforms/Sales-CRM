@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 import { prisma } from "@/lib/prisma.js";
 import { ApiError } from "@/utils/apiError.js";
 import { logger } from "@/utils/logger.js";
@@ -60,11 +61,16 @@ class AttendanceService {
       void this.handleDisconnected(userId).catch((e) => logger.error("[attendance] grace handler failed", e));
     };
     presence.startPings();
-    const timer = setInterval(() => {
-      void this.sweep().catch((e) => logger.error("[attendance] sweep failed", e));
-    }, SWEEP_INTERVAL_MS);
+    // At night the sweep only slows down once nobody is connected and the last sweep found no open shift.
+    const timer = jobInterval(
+      () => void this.sweep().catch((e) => logger.error("[attendance] sweep failed", e)),
+      SWEEP_INTERVAL_MS,
+      () => this.openSessions > 0 || presence.aliveUserIds().length > 0,
+    );
     timer.unref();
   }
+
+  private openSessions = 1; // assume a shift is open until a sweep has looked
 
   // ---- shift lifecycle ----------------------------------------------------------------------
 
@@ -316,6 +322,7 @@ class AttendanceService {
     }
 
     const open = await prisma.workSession.findMany({ where: { endedAt: null }, orderBy: { startedAt: "desc" } });
+    this.openSessions = open.length;
     const seen = new Set<string>();
     for (const session of open) {
       if (seen.has(session.userId)) {

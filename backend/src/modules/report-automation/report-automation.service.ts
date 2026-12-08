@@ -1,3 +1,4 @@
+import { isQuietTime, quietIntervalMs } from "@/lib/jobInterval.js";
 import { prisma } from "@/lib/prisma.js";
 import type { DbClient } from "@/lib/leadScope.js";
 import type { AuthUser } from "@/middlewares/auth.js";
@@ -303,7 +304,7 @@ class ReportAutomationService {
         lastTickAt: state?.lastTickAt ?? null,
         lastSource: state?.lastSource ?? null,
         lastError: state?.lastError ?? null,
-        running: ageMs !== null && ageMs <= SCHEDULER_STALE_MS,
+        running: ageMs !== null && ageMs <= SCHEDULER_STALE_MS + (isQuietTime(this.now().getTime()) ? quietIntervalMs() : 0),
         secondsSinceLastTick: ageMs === null ? null : Math.round(ageMs / 1000),
       },
       whatsapp: { metaConfigured: metaConfigs > 0, envProviderConfigured: Boolean(process.env.WHATSAPP_PROVIDER?.trim()), templates: usable, unusableTemplates: unusable },

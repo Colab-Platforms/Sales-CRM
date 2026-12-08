@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 // E7.7 Campaign & Bulk Messaging - batch sending. Campaign sending must never run as one huge
 // synchronous HTTP request, so launchCampaign() (whatsapp.campaign.service.ts) only creates
 // recipient rows; this module is the background worker that actually sends, ticking on the same
@@ -164,7 +165,7 @@ export function startCampaignScheduler(intervalMs = DEFAULT_INTERVAL_MS): Schedu
     }
   };
 
-  const timer = setInterval(() => void tick(), intervalMs);
+  const timer = jobInterval(() => void tick(), intervalMs);
   timer.unref();
   return { tick, stop: () => clearInterval(timer) };
 }

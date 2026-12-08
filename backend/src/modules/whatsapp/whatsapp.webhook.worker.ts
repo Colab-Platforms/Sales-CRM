@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 // Small in-process retry loop over the webhook_events table, scoped to one WhatsApp provider's
 // rows. Mirrors shopify.webhook.worker.ts's generic, provider-agnostic shape; kept as its own
 // small file rather than imported from the Shopify module so the two integrations stay
@@ -37,7 +38,7 @@ export function startWebhookWorker({ store, process, intervalMs = 30_000, batchS
     return handled;
   };
 
-  const timer = setInterval(() => void tick(), intervalMs);
+  const timer = jobInterval(() => void tick(), intervalMs);
   timer.unref();
   return { tick, stop: () => clearInterval(timer) };
 }
