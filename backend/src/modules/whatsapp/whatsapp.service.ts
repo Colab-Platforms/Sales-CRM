@@ -347,14 +347,7 @@ class WhatsAppService {
       select: {
         id: true,
         leadId: true,
-        direction: true,
-        messageType: true,
-        status: true,
-        body: true,
-        templateName: true,
         createdAt: true,
-        sentAt: true,
-        receivedAt: true,
         lead: { select: { id: true, leadNumber: true, firstName: true, lastName: true, mobile: true, normalizedMobile: true } },
       },
     });
@@ -385,13 +378,24 @@ class WhatsAppService {
         where: { leadId: null, ...(searchDigits ? { normalizedContact: { contains: searchDigits } } : {}) },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 200,
-        select: { id: true, leadId: true, direction: true, messageType: true, status: true, body: true, templateName: true, createdAt: true, sentAt: true, receivedAt: true, normalizedContact: true, fromNumber: true, toNumber: true },
+        select: { id: true, leadId: true, createdAt: true, normalizedContact: true, fromNumber: true, toNumber: true },
       });
       const byContact = new Map<string, typeof leadless>();
       for (const m of leadless) {
         const key = normalizeMobile(m.normalizedContact ?? m.fromNumber ?? m.toNumber ?? "");
         if (key) (byContact.get(key) ?? byContact.set(key, []).get(key)!).push(m);
       }
+      // One lookup for every phone that no listed conversation has (oldest lead first, as before).
+      const missing = [...byContact.keys()].filter((key) => !groups.has(key));
+      const phoneLeads =
+        missing.length === 0
+          ? []
+          : await this.db.lead.findMany({
+              where: { normalizedMobile: { in: [...new Set(missing.flatMap((key) => legacyMatchCandidates(key)))] }, workingStatus: { not: "DEACTIVATED" } },
+              orderBy: { createdAt: "asc" },
+              select: { id: true, leadNumber: true, firstName: true, lastName: true, mobile: true, normalizedMobile: true },
+            });
+      const unmatchedNewest: { phone: string; messageCount: number; id: string }[] = [];
       for (const [key, msgs] of byContact) {
         const newest = msgs[0]!;
         const group = groups.get(key);
@@ -399,13 +403,15 @@ class WhatsAppService {
           if (newest.createdAt > group.rep.createdAt) group.rep = { ...group.rep, ...newest, leadId: group.rep.leadId, lead: group.rep.lead };
           continue;
         }
-        const lead = await this.db.lead.findFirst({
-          where: { normalizedMobile: { in: legacyMatchCandidates(key) }, workingStatus: { not: "DEACTIVATED" } },
-          orderBy: { createdAt: "asc" },
-          select: { id: true, leadNumber: true, firstName: true, lastName: true, mobile: true, normalizedMobile: true },
-        });
+        const candidates = new Set<string>(legacyMatchCandidates(key));
+        const lead = phoneLeads.find((l) => l.normalizedMobile !== null && candidates.has(l.normalizedMobile));
         if (lead) groups.set(key, { rep: { ...newest, leadId: lead.id, lead }, leadIds: [lead.id] });
-        else unmatched.push({ phone: key, messageCount: msgs.length, lastMessage: { id: newest.id, direction: newest.direction, body: newest.body, at: newest.receivedAt ?? newest.createdAt } });
+        else unmatchedNewest.push({ phone: key, messageCount: msgs.length, id: newest.id });
+      }
+      const texts = await this.messageTexts(unmatchedNewest.map((u) => u.id));
+      for (const u of unmatchedNewest) {
+        const m = texts.get(u.id);
+        if (m) unmatched.push({ phone: u.phone, messageCount: u.messageCount, lastMessage: { id: m.id, direction: m.direction, body: m.body, at: m.receivedAt ?? m.createdAt } });
       }
     }
     const deduped = [...groups.values()].map((g) => g.rep).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -433,20 +439,20 @@ class WhatsAppService {
       select: { leadId: true, mode: true, orderState: true, lastReadAt: true, assignedTo: { select: { id: true, name: true } } },
     });
     const conversationByLead = new Map(conversationRows.map((c) => [c.leadId, c]));
-    const unreadCounts = await Promise.all(
-      leadIds.map(async (leadId) => {
-        const counts = await Promise.all(
-          (memberLeadIds.get(leadId) ?? [leadId]).map((memberId) => {
-            const lastReadAt = conversationByLead.get(memberId)?.lastReadAt ?? null;
-            return this.db.whatsAppMessage.count({ where: { leadId: memberId, direction: "INBOUND", createdAt: { gt: lastReadAt ?? new Date(0) } } });
-          }),
-        );
-        return counts.reduce((a, b) => a + b, 0);
-      }),
-    );
-    const unreadByLead = new Map(leadIds.map((leadId, i) => [leadId, unreadCounts[i]]));
+    const unreadGroups =
+      allMemberIds.length === 0
+        ? []
+        : await this.db.whatsAppMessage.groupBy({
+            by: ["leadId"],
+            where: { direction: "INBOUND", OR: allMemberIds.map((leadId) => ({ leadId, createdAt: { gt: conversationByLead.get(leadId)?.lastReadAt ?? new Date(0) } })) },
+            _count: { _all: true },
+          });
+    const unreadByMember = new Map(unreadGroups.map((g) => [g.leadId!, g._count._all]));
+    const unreadByLead = new Map(leadIds.map((leadId) => [leadId, (memberLeadIds.get(leadId) ?? [leadId]).reduce((sum, id) => sum + (unreadByMember.get(id) ?? 0), 0)]));
+    const pageTexts = await this.messageTexts(page.map((m) => m.id));
 
-    const items: ConversationSummary[] = page.map((m) => {
+    const items: ConversationSummary[] = page.map((row) => {
+      const m = { ...pageTexts.get(row.id)!, leadId: row.leadId, lead: row.lead };
       const conversation = conversationByLead.get(m.leadId!);
       return {
         leadId: m.lead!.id,
@@ -472,6 +478,12 @@ class WhatsAppService {
     });
 
     return { items, pagination: { page: query.page, pageSize: query.pageSize, totalItems, totalPages: Math.ceil(totalItems / query.pageSize) }, ...(unmatched.length > 0 && query.page === 1 ? { unmatched } : {}) };
+  }
+
+  /** The displayable fields of just these messages, so the list never reads the text of the whole window. */
+  private async messageTexts(ids: string[]) {
+    const rows = ids.length === 0 ? [] : await this.db.whatsAppMessage.findMany({ where: { id: { in: ids } }, select: { id: true, direction: true, messageType: true, status: true, body: true, templateName: true, createdAt: true, sentAt: true, receivedAt: true } });
+    return new Map(rows.map((r) => [r.id, r]));
   }
 
   // ---- Webhook-driven persistence (called from whatsapp.webhook.processor.ts). ----
