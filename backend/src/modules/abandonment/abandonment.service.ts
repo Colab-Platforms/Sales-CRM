@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma.js";
+import { ttlCache } from "@/utils/ttlCache.js";
 import { ApiError } from "@/utils/apiError.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
 import type { AuthUser } from "@/middlewares/auth.js";
@@ -95,6 +96,7 @@ const LIST_SELECT = {
 } satisfies Prisma.AbandonmentSelect;
 
 const ITEM_OPTIONS_SCAN_LIMIT = 5000;
+const itemOptionRows = ttlCache<{ id: string; cartSnapshot: Prisma.JsonValue }[]>(10 * 60_000);
 /** The most abandoned leads one "Select all" can pick (a bulk assign of more than this is split by narrowing the filter). */
 export const MAX_SELECT_ALL = 1000;
 
@@ -218,12 +220,15 @@ class AbandonmentService {
 
   async listItemOptions(user: AuthUser, search?: string): Promise<{ items: ItemOption[] }> {
     const leadScope = this.scopeWhere(user);
-    const rows = await this.db.abandonment.findMany({
-      where: Object.keys(leadScope).length > 0 ? { lead: leadScope } : {},
-      select: { id: true, cartSnapshot: true },
-      orderBy: { detectedAt: "desc" },
-      take: ITEM_OPTIONS_SCAN_LIMIT,
-    });
+    // A filter dropdown: the product names change rarely, and reading 5,000 carts on every open is expensive.
+    const rows = await itemOptionRows(this.db, JSON.stringify(leadScope), () =>
+      this.db.abandonment.findMany({
+        where: Object.keys(leadScope).length > 0 ? { lead: leadScope } : {},
+        select: { id: true, cartSnapshot: true },
+        orderBy: { detectedAt: "desc" },
+        take: ITEM_OPTIONS_SCAN_LIMIT,
+      }),
+    );
     return { items: aggregateItemOptions(rows, search) };
   }
 
