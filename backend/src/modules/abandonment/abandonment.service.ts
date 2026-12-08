@@ -95,6 +95,12 @@ const LIST_SELECT = {
   recoveryActions: { select: { type: true, status: true, createdAt: true }, orderBy: { createdAt: "desc" as const }, take: 1 },
 } satisfies Prisma.AbandonmentSelect;
 
+// A list row only offers its recordings (attempts are counted by _count above); the detail view still gets every call.
+const PAGE_SELECT = {
+  ...LIST_SELECT,
+  lead: { select: { ...LIST_SELECT.lead.select, calls: { ...LIST_SELECT.lead.select.calls, where: { recording: { is: { recordingUrl: { not: null } } } } } } },
+} satisfies Prisma.AbandonmentSelect;
+
 const ITEM_OPTIONS_SCAN_LIMIT = 5000;
 const itemOptionRows = ttlCache<{ id: string; cartSnapshot: Prisma.JsonValue }[]>(10 * 60_000);
 /** The most abandoned leads one "Select all" can pick (a bulk assign of more than this is split by narrowing the filter). */
@@ -170,7 +176,7 @@ class AbandonmentService {
     const [rows, totalItems, counts] = await Promise.all([
       this.db.abandonment.findMany({
         where,
-        select: LIST_SELECT,
+        select: PAGE_SELECT,
         // Newest abandoned carts first
         orderBy: [{ detectedAt: "desc" }, { createdAt: "desc" }],
         skip: (query.page - 1) * query.pageSize,

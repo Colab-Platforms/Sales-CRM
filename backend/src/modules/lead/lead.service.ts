@@ -106,6 +106,9 @@ const leadListInclude = {
 
 export { aiAgentTag };
 
+// The list screen loads a lead's call history only when a row is opened (GET calls), so a page of leads does not carry it.
+const { calls: _callHistory, ...leadPageInclude } = leadListInclude;
+
 const MAX_FILTER_ASSIGN = 100_000;
 const BULK_DELETE_CHUNK = 500;
 const ASSIGN_CHUNK = 2500;
@@ -141,7 +144,8 @@ class LeadService {
     const [data, total] = await Promise.all([
       prisma.lead.findMany({
         where,
-        include: leadListInclude,
+        include: leadPageInclude,
+        omit: { importData: true }, // the raw row of the uploaded file: large, and no screen shows it
         // id breaks ties: rows created in one batch (an import chunk) share a created_at, and without a unique tie-break pages overlap or skip rows
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         skip,
@@ -151,7 +155,7 @@ class LeadService {
     ]);
 
     return {
-      data: data.map((lead) => this.presentForRole(lead, user.role)),
+      data: data.map((lead) => this.presentForRole({ ...lead, calls: [] as never[] }, user.role)),
       pagination: {
         page: query.page,
         limit: query.limit,
