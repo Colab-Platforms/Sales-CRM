@@ -13,6 +13,6 @@ export function performanceMatrixQueryOptions(q: MatrixQuery) {
     queryKey: performanceMatrixKeys.report(q),
     queryFn: ({ signal }) => performanceMatrixApi.get(q, signal),
     placeholderData: keepPreviousData,
-    refetchInterval: 60_000,
-  });
+    refetchInterval: 5 * 60_000,
+  }); 
 }

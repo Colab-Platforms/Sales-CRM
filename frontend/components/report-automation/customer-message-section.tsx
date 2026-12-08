@@ -24,7 +24,7 @@ import { sendFailure, type SendFailure, asRecipient, contactFormProblem, partiti
 // CUSTOMER MESSAGE: send a manual WhatsApp template message (Meta Cloud API) to selected CRM contacts. Templates are created / submitted / synced with the existing template tools; only APPROVED ones can be
 // sent. Every value is typed by hand. Statuses come from the server; DELIVERED / READ only after Meta's webhook says so.
 
-const TRACKING_POLL_MS = 8_000;
+const TRACKING_POLL_MS = 30_000;
 const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true }) : "-");
 const newKey = () => `cm-${crypto.randomUUID()}`;
 
@@ -39,7 +39,7 @@ function TemplatesPanel() {
   const isAdmin = role === "ADMIN";
   const queryClient = useQueryClient();
   const [formOpen, setFormOpen] = useState(false);
-  const list = useQuery({ queryKey: ["customer-message", "meta-templates"], queryFn: () => fetchEveryPage((page, pageSize) => whatsappTemplatesApi.list({ page, pageSize, provider: "META" })), refetchInterval: 60_000 });
+  const list = useQuery({ queryKey: ["customer-message", "meta-templates"], queryFn: () => fetchEveryPage((page, pageSize) => whatsappTemplatesApi.list({ page, pageSize, provider: "META" })) });
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const refresh = () => { void queryClient.invalidateQueries({ queryKey: ["customer-message"] }); };
@@ -275,7 +275,7 @@ function RecipientPicker({ selected, onChange }: { selected: SelectedRecipient[]
 
 function ComposePanel() {
   const queryClient = useQueryClient();
-  const templates = useQuery({ queryKey: ["customer-message", "approved"], queryFn: customerMessageApi.templates, refetchInterval: 60_000 });
+  const templates = useQuery({ queryKey: ["customer-message", "approved"], queryFn: customerMessageApi.templates });
   const [templateId, setTemplateId] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [recipients, setRecipients] = useState<SelectedRecipient[]>([]);

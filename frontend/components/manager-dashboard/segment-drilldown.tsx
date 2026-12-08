@@ -203,7 +203,7 @@ export function SegmentDrillDown({ query, metric, cardCount, onClose }: { query:
     queryKey: ["manager", "analytics", "segment-details", query, metric, page],
     queryFn: ({ signal }) => managerAnalyticsApi.segmentDetails(query, metric, page, DRILL_PAGE_SIZE, signal),
     placeholderData: keepPreviousData,
-    refetchInterval: 60_000,
+    refetchInterval: 5 * 60_000,
   });
   useEffect(() => {
     box.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });

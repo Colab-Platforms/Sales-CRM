@@ -26,7 +26,7 @@ import { SyncedScroll } from "./synced-scroll";
 
 const PAGE_SIZES = [20, 50, 100] as const;
 /** The list and the cards re-read this often (only while the tab is open), so a call that has just ended shows up at the top by itself. */
-const LIVE_REFRESH_MS = 30_000;
+const LIVE_REFRESH_MS = 2 * 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const IST_DATE_TIME = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true });

@@ -32,7 +32,7 @@ export function bucketSummaryQueryOptions(kind: BucketKind = "LEAD") {
   return queryOptions({
     queryKey: leadKeys.bucketSummary(kind),
     queryFn: () => leadApi.getBucketSummary(kind),
-    refetchInterval: 30_000,
+    refetchInterval: 2 * 60_000,
   });
 }
 
