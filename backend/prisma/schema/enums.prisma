@@ -36,6 +36,8 @@ enum LeadWorkingStatus {
   INTERESTED
   NOT_INTERESTED
   CONVERTED
+  // The catalogue has been sent to the customer (a status of the distributor's lead sheets). Additive: one enum value, no data change.
+  CATALOG_SENT
   // A soft-deleted/deactivated customer profile (Part 8, WhatsApp Inbox improvements): Lead has no
   // cascading delete from any related table (orders, conversations, messages, campaigns, activities
   // all reference it), so a real DELETE is unsafe. This one enum value is the whole schema change -

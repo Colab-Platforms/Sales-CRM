@@ -20,6 +20,7 @@ function emptyStatusCounts(): StatusCounts {
     INTERESTED: 0,
     NOT_INTERESTED: 0,
     CONVERTED: 0,
+    CATALOG_SENT: 0,
     DEACTIVATED: 0,
   };
 }

@@ -203,6 +203,18 @@ export interface BulkAssignSalespersonResult {
 // an abandoned lead is still a Lead underneath.
 export interface BulkUpdateLeadStatusBody {
   abandonmentIds: string[];
-  workingStatus: "NEW" | "ASSIGNED" | "RINGING" | "BUSY" | "CALL_BACK" | "FOLLOW_UP" | "SWITCHED_OFF" | "DND" | "NOT_REACHABLE" | "INTERESTED" | "NOT_INTERESTED" | "CONVERTED";
+  workingStatus: "NEW" | "ASSIGNED" | "RINGING" | "BUSY" | "CALL_BACK" | "FOLLOW_UP" | "SWITCHED_OFF" | "DND" | "NOT_REACHABLE" | "INTERESTED" | "NOT_INTERESTED" | "CONVERTED" | "CATALOG_SENT";
   followUpAt?: string;
+}
+
+/** Assign telecallers to a selection of any size: the ticked ids OR the list filters (+ ids un-ticked since). Equal (ROUND_ROBIN) or manual counts. */
+export interface AbandonmentAssignPlanBody {
+  abandonmentIds?: string[];
+  filters?: ListAbandonmentsQuery;
+  excludeIds?: string[];
+  mode: "ROUND_ROBIN" | "MANUAL";
+  salespersonIds: string[];
+  counts?: { salespersonId: string; count: number }[];
+  expectedTotal?: number;
+  apply: boolean;
 }

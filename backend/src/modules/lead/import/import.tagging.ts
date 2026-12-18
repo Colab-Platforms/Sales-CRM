@@ -9,7 +9,8 @@ const TAGGING_HEADER = "tagging";
 
 /** Every accepted spelling, written without spaces, hyphens, underscores or dots, in lower case. An explicit list, with no guessing: "not interested" can never be read as "interested". */
 const ALIASES: Partial<Record<LeadWorkingStatus, string[]>> = {
-  NEW: ["new"],
+  // "Unassigned" is how the distributor sheets label a lead nobody has worked yet: it is a new lead
+  NEW: ["new", "unassigned"],
   RINGING: ["ringing"],
   BUSY: ["busy"],
   CALL_BACK: ["callback"],
@@ -20,7 +21,11 @@ const ALIASES: Partial<Record<LeadWorkingStatus, string[]>> = {
   INTERESTED: ["interested", "intrested"],
   NOT_INTERESTED: ["notinterested", "notintersted", "notintrested"],
   CONVERTED: ["converted"],
+  CATALOG_SENT: ["catalogsent", "cataloguesent", "catalogsend", "catalogshared"],
 };
+
+/** Every accepted spelling with its status (also used by the stricter Status column, see import.status.ts). */
+export const statusAliasEntries = (): [string, LeadWorkingStatus][] => Object.entries(ALIASES).flatMap(([status, names]) => names!.map((name) => [name, status as LeadWorkingStatus] as [string, LeadWorkingStatus]));
 
 const BY_ALIAS = new Map<string, LeadWorkingStatus>(Object.entries(ALIASES).flatMap(([status, names]) => names!.map((name) => [name, status as LeadWorkingStatus] as const)));
 

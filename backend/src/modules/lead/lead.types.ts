@@ -19,7 +19,7 @@ export interface UpdateLeadBody {
   location?: string;
   sourceId?: string;
   interestedProductId?: string;
-  workingStatus?: "NEW" | "ASSIGNED" | "RINGING" | "BUSY" | "CALL_BACK" | "FOLLOW_UP" | "SWITCHED_OFF" | "DND" | "NOT_REACHABLE" | "INTERESTED" | "NOT_INTERESTED" | "CONVERTED";
+  workingStatus?: "NEW" | "ASSIGNED" | "RINGING" | "BUSY" | "CALL_BACK" | "FOLLOW_UP" | "SWITCHED_OFF" | "DND" | "NOT_REACHABLE" | "INTERESTED" | "NOT_INTERESTED" | "CONVERTED" | "CATALOG_SENT";
   priority?: "LOW" | "MEDIUM" | "HIGH";
   // Required when workingStatus changes to CALL_BACK or FOLLOW_UP: when to remind the salesperson.
   followUpAt?: string;
@@ -81,11 +81,23 @@ export interface BulkAssignSalespersonBody {
 
 export interface BulkUpdateStatusBody {
   leadIds: string[];
-  workingStatus: "NEW" | "ASSIGNED" | "RINGING" | "BUSY" | "CALL_BACK" | "FOLLOW_UP" | "SWITCHED_OFF" | "DND" | "NOT_REACHABLE" | "INTERESTED" | "NOT_INTERESTED" | "CONVERTED";
+  workingStatus: "NEW" | "ASSIGNED" | "RINGING" | "BUSY" | "CALL_BACK" | "FOLLOW_UP" | "SWITCHED_OFF" | "DND" | "NOT_REACHABLE" | "INTERESTED" | "NOT_INTERESTED" | "CONVERTED" | "CATALOG_SENT";
   // Required when workingStatus is CALL_BACK or FOLLOW_UP: when to remind whoever owns each lead.
   followUpAt?: string;
 }
 
 export interface ImportPreviewBody {
   columnMapping: Record<string, string>;
+}
+
+/** One pool of leads for "Assign telecallers": ticked leads OR everything a filter matches, with its own telecallers and mode. */
+export interface AssignPlanGroupBody {
+  label?: string;
+  leadIds?: string[];
+  filter?: LeadIdFilter;
+  /** The size the user previewed; a different size now means the leads changed and nothing is saved. */
+  expectedTotal?: number;
+  mode: "ROUND_ROBIN" | "MANUAL";
+  salespersonIds: string[];
+  counts?: { salespersonId: string; count: number }[];
 }

@@ -1,11 +1,16 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // The remaining demo modules: Orders Dashboard, order creation, Customer 360, lead import, attendance, abandoned leads and recordings, performance matrix, incentives,
 // WhatsApp (inbox, templates, campaigns, automations, config) and report automation. Role gates mirror the real routes; every integration is simulated.
-import { describe, it } from "node:test";
+import { after, describe, it, mock } from "node:test";
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import express from "express";
 import ExcelJS from "exceljs";
+
+// A FIXED clock. The demo world (attendance, orders, the incentive months) is generated relative to "now", and these tests name concrete months and dates (2026-10, a "future" range from 2026-12-30), so they
+// passed only while the real date was close to when they were written. Only Date is frozen (timers still run); nothing about the rules under test changes.
+mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-01T06:30:00Z") });
+after(() => mock.timers.reset());
 
 process.env.JWT_SECRET = "throwaway-test-secret-for-demo";
 const { createDemoRouter } = await import("./demo.routes.js");

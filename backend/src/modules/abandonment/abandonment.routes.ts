@@ -4,6 +4,8 @@ import { csvUpload } from "@/middlewares/upload.js";
 import { Role } from "../../../generated/prisma/enums.js";
 import {
   bulkAssignManager,
+  assignTelecallerPlan,
+  getAssignTelecallerJob,
   bulkAssignSalesperson,
   bulkUpdateLeadStatus,
   confirmAbandonmentImport,
@@ -103,6 +105,8 @@ router.post("/:id/recovery-actions", requireAuth, allRoles, createRecoveryAction
 router.patch("/:id/status", requireAuth, allRoles, updateAbandonmentStatus);
 
 router.post("/bulk/assign-manager", requireAuth, requireRole(Role.ADMIN), bulkAssignManager);
+router.post("/bulk/assign-plan", requireAuth, assignRoles, assignTelecallerPlan);
+router.get("/bulk/assign-plan/:jobId", requireAuth, assignRoles, getAssignTelecallerJob);
 router.post("/bulk/assign-salesperson", requireAuth, assignRoles, bulkAssignSalesperson);
 router.post("/bulk/update-lead-status", requireAuth, requireRole(Role.ADMIN), bulkUpdateLeadStatus);
 

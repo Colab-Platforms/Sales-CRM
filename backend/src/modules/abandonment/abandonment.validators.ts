@@ -3,6 +3,7 @@ import { validateSchema } from "@/utils/validate.js";
 import { AbandonmentStatus, AbandonmentType, LeadWorkingStatus, RecoveryActionStatus, RecoveryActionType } from "../../../generated/prisma/enums.js";
 import { parseItemKeys } from "./abandonment.items.js";
 import type {
+  AbandonmentAssignPlanBody,
   BulkAssignManagerBody,
   BulkAssignSalespersonBody,
   BulkUpdateLeadStatusBody,
@@ -13,7 +14,7 @@ import type {
 
 // Same set lead.validators.ts's workingStatusEnum allows - excludes DEACTIVATED, which isn't a
 // status a user picks directly.
-const leadWorkingStatusEnum = z.enum(["NEW", "ASSIGNED", "RINGING", "BUSY", "CALL_BACK", "FOLLOW_UP", "SWITCHED_OFF", "DND", "NOT_REACHABLE", "INTERESTED", "NOT_INTERESTED", "CONVERTED"]);
+const leadWorkingStatusEnum = z.enum(["NEW", "ASSIGNED", "RINGING", "BUSY", "CALL_BACK", "FOLLOW_UP", "SWITCHED_OFF", "DND", "NOT_REACHABLE", "INTERESTED", "NOT_INTERESTED", "CONVERTED", "CATALOG_SENT"]);
 
 const idParams = z.object({ id: z.uuid({ error: "Invalid abandonment id" }) });
 const leadIdParams = z.object({ leadId: z.uuid({ error: "Invalid lead id" }) });
@@ -99,6 +100,19 @@ const bulkAssignSalespersonSchema = z
     message: "Choose at least one salesperson: a salesperson for the leads (manual) or the salespeople to share them between (round robin)",
   });
 
+const assignPlanSchema = z
+  .object({
+    abandonmentIds: z.array(z.uuid()).min(1).max(50_000).optional(),
+    filters: listQuerySchema.optional(),
+    excludeIds: z.array(z.uuid()).max(5000).optional(),
+    mode: z.enum(["ROUND_ROBIN", "MANUAL"]),
+    salespersonIds: z.array(z.uuid()).min(1, "Choose at least one telecaller").max(100),
+    counts: z.array(z.object({ salespersonId: z.uuid(), count: z.number().int().min(0) })).max(100).optional(),
+    expectedTotal: z.number().int().min(0).optional(),
+    apply: z.boolean().default(false),
+  })
+  .refine((d) => Boolean(d.abandonmentIds?.length) !== Boolean(d.filters), { message: "Send either the selected leads or the filters, not both" });
+
 const bulkUpdateLeadStatusSchema = z.object({
   abandonmentIds: z.array(z.uuid()).min(1, "No abandoned leads selected"),
   workingStatus: leadWorkingStatusEnum,
@@ -123,3 +137,4 @@ export const validateUpdateStatus = (body: unknown) => validateSchema<UpdateAban
 export const validateBulkAssignManager = (body: unknown) => validateSchema<BulkAssignManagerBody>(bulkAssignManagerSchema, body);
 export const validateBulkAssignSalesperson = (body: unknown) => validateSchema<BulkAssignSalespersonBody>(bulkAssignSalespersonSchema, body);
 export const validateBulkUpdateLeadStatus = (body: unknown) => validateSchema<BulkUpdateLeadStatusBody>(bulkUpdateLeadStatusSchema, body);
+export const validateAssignPlan = (body: unknown) => validateSchema<AbandonmentAssignPlanBody>(assignPlanSchema, body);

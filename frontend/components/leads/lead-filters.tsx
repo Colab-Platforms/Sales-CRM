@@ -72,10 +72,13 @@ export function LeadFilters({
   value,
   onChange,
   role,
+  afterSegment,
 }: {
   value: LeadFilterState;
   onChange: (value: LeadFilterState) => void;
   role: Role;
+  /** Rendered right beside the Campaign segment / Customer type filters (the "Assign Telecallers" button). */
+  afterSegment?: React.ReactNode;
 }) {
   const [search, setSearch] = useState(value.search ?? "");
 
@@ -120,15 +123,20 @@ export function LeadFilters({
         </Label>
         <NativeSelect
           id="lead-status-filter"
-          value={value.workingStatus ?? ""}
+          value={value.workingStatus ?? (role !== "SALESPERSON" && value.salespersonId === "NONE" ? "__UNASSIGNED__" : "")}
           onChange={(e) =>
-            onChange({
-              ...value,
-              workingStatus: (e.target.value || undefined) as LeadWorkingStatus | undefined,
-            })
+            e.target.value === "__UNASSIGNED__"
+              ? // not a status: leads with no telecaller (the Salesperson filter's "Unassigned")
+                onChange({ ...value, workingStatus: undefined, salespersonId: "NONE" })
+              : onChange({
+                  ...value,
+                  workingStatus: (e.target.value || undefined) as LeadWorkingStatus | undefined,
+                  ...(e.target.value === "" && value.salespersonId === "NONE" ? { salespersonId: undefined } : {}),
+                })
           }
         >
           <option value="">All statuses</option>
+          {role !== "SALESPERSON" ? <option value="__UNASSIGNED__">Unassigned</option> : null}
           {STATUS_ORDER.filter((status) => role !== "SALESPERSON" || status !== "ASSIGNED").map((status) => (
             <option key={status} value={status}>
               {STATUS_LABELS[status]}
@@ -138,6 +146,7 @@ export function LeadFilters({
       </div>
 
       <SegmentClassFilters value={value} onChange={onChange} segments={segments ?? []} />
+      {afterSegment}
 
       {role !== "SALESPERSON" ? (
         <div className="w-full space-y-2 sm:w-56">

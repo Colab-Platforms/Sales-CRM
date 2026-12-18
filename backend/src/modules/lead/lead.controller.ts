@@ -10,6 +10,7 @@ import {
   validateListLeadsQuerySchema,
   validateBulkAssignManagerSchema,
   validateBulkAssignSalespersonSchema,
+  validateAssignPlanSchema,
   validateBulkUpdateStatusSchema,
   validateImportPreviewSchema,
   validateBulkDeleteSchema,
@@ -149,6 +150,30 @@ export const bulkAssignSalesperson = async (req: AuthRequest, res: Response): Pr
     const { filter, leadIds, ...rest } = value;
     const result = filter ? await leadService.bulkAssignSalespersonsByFilter(req.user!, filter, rest) : await leadService.bulkAssignSalespersons(req.user!.id, { ...rest, leadIds: leadIds! });
     sendResponse(res, true, result, "Leads assigned to salesperson successfully.", STATUS_CODES.OK);
+  } catch (error: any) {
+    sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
+  }
+};
+
+/** Assign telecallers (Admin / Manager): without `confirm` it only previews the split; with `confirm: true` it saves every group in one transaction. */
+export const assignTelecallers = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { error, value } = validateAssignPlanSchema(req.body);
+    if (error) {
+      sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
+      return;
+    }
+    const result = await leadService.planTelecallerAssignment(req.user!, value.groups, value.confirm === true);
+    const started = "job" in result;
+    sendResponse(res, true, result, started ? "Assignment started." : result.applied ? "Leads assigned." : "Preview ready.", started ? 202 : STATUS_CODES.OK);
+  } catch (error: any) {
+    sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
+  }
+};
+
+export const getAssignTelecallersJob = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    sendResponse(res, true, leadService.getAssignmentJob(req.user!, String(req.params.jobId)), "OK", STATUS_CODES.OK);
   } catch (error: any) {
     sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
   }

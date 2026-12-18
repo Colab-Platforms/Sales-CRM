@@ -284,6 +284,12 @@ export interface FileImportPreview {
   problems: { row: number; reason: string }[];
   /** Null when the file has no Tagging column. */
   tagging?: ImportTaggingSummary | null;
+  /** The Status column (strict) or the Tagging column; counts are over the rows that will be imported. */
+  statusColumn?: { column: string | null; strict: boolean; counts: { status: string; count: number }[]; invalidRows: number; invalidValues: { value: string; count: number }[] };
+  /** The Assignment column: leads per telecaller, unassigned leads, and names that are not an active telecaller (those rows are not imported). */
+  assignmentColumn?: { column: string | null; counts: { name: string; count: number }[]; unassigned: number; invalidRows: number; invalidValues: { value: string; count: number }[] };
+  /** Information only: these numbers are still imported as their own new leads. */
+  duplicates?: { existingInCrm: number; repeatedInFile: number };
 }
 
 /** Lead statuses taken from the file's Tagging column. */
@@ -335,4 +341,34 @@ export interface FileImportProgress {
   canResume: boolean;
   /** Filled in once the import has stopped. */
   tagging?: ImportTaggingSummary | null;
+}
+
+/** One pool of leads for "Assign telecallers": ticked leads OR everything a filter matches. */
+export interface AssignPlanGroup {
+  label?: string;
+  leadIds?: string[];
+  filter?: LeadIdFilter;
+  /** The size that was previewed; the server refuses to save when the pool changed since. */
+  expectedTotal?: number;
+  mode: "ROUND_ROBIN" | "MANUAL";
+  salespersonIds: string[];
+  counts?: { salespersonId: string; count: number }[];
+}
+export interface AssignPlanResult {
+  applied: boolean;
+  total: number;
+  groups: { label: string; total: number; mode: "ROUND_ROBIN" | "MANUAL"; distribution: { salespersonId: string; name: string; count: number }[] }[];
+  assignedCount?: number;
+  unchangedCount?: number;
+  /** Present when the save is big: it runs on the server in chunks; poll assignJob(job.id). */
+  job?: AssignJobStatus;
+}
+export interface AssignJobStatus {
+  id: string;
+  status: "RUNNING" | "DONE" | "FAILED";
+  total: number;
+  processed: number;
+  assignedCount: number;
+  unchangedCount: number;
+  error: string | null;
 }
