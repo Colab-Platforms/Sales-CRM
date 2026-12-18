@@ -84,7 +84,7 @@ const listLeadsQuerySchema = z.object({
 });
 
 // "Every lead matching this filter" (e.g. a whole segment) instead of an explicit id list, which could not carry tens of thousands of ids.
-const leadIdFilterSchema = z
+const leadIdFilterObject = z
   .object({
     ...columnFilters,
     segmentId: z.string().guid().optional(),
@@ -96,8 +96,12 @@ const leadIdFilterSchema = z
     managerId: personFilter.optional(),
     salespersonId: personFilter.optional(),
   })
-  .strict()
-  .refine((f) => Object.keys(f).length > 0, { message: "Apply at least one filter or search first: acting on every lead at once (an unfiltered selection) is not allowed" });
+  .strict();
+
+// DELETE keeps the rule: a filter-wide deletion needs at least one filter (deleting everything is the separate, typed-confirmation "Delete All Leads").
+const leadIdFilterSchema = leadIdFilterObject.refine((f) => Object.keys(f).length > 0, { message: "Apply at least one filter or search first: acting on every lead at once (an unfiltered selection) is not allowed" });
+// ASSIGNING may act on every lead the caller can see ("select all leads across all pages", e.g. right after an import): an empty filter means "all of them". Nothing is deleted by it.
+const assignFilterSchema = leadIdFilterObject;
 
 // Bulk delete: ids of the page being viewed (at most 100) OR a filter (every match across all pages), plus the exact count the user confirmed and an explicit confirm flag.
 const bulkDeleteSchema = z
@@ -122,7 +126,7 @@ const bulkDeletePreviewSchema = z
 const bulkAssignManagerSchema = z
   .object({
     leadIds: z.array(z.string().guid()).min(1, "No leads selected").optional(),
-    filter: leadIdFilterSchema.optional(),
+    filter: assignFilterSchema.optional(),
     method: z.enum(["MANUAL", "ROUND_ROBIN"]),
     managerId: z.string().guid().optional(),
     managerIds: z.array(z.string().guid()).optional(),
@@ -135,7 +139,7 @@ const bulkAssignManagerSchema = z
 const bulkAssignSalespersonSchema = z
   .object({
     leadIds: z.array(z.string().guid()).min(1, "No leads selected").optional(),
-    filter: leadIdFilterSchema.optional(),
+    filter: assignFilterSchema.optional(),
     method: z.enum(["MANUAL", "ROUND_ROBIN"]),
     salespersonId: z.string().guid().optional(),
     salespersonIds: z.array(z.string().guid()).optional(),
@@ -149,7 +153,7 @@ const assignPlanGroupSchema = z
   .object({
     label: z.string().max(80).optional(),
     leadIds: z.array(z.string().guid()).min(1, "No leads selected").max(20_000).optional(),
-    filter: leadIdFilterSchema.optional(),
+    filter: assignFilterSchema.optional(),
     expectedTotal: z.number().int().min(0).optional(),
     mode: z.enum(["ROUND_ROBIN", "MANUAL"]),
     salespersonIds: z.array(z.string().guid()).min(1, "Choose at least one telecaller").max(50),
