@@ -10,7 +10,8 @@ export type LeadWorkingStatus =
   | "NOT_REACHABLE"
   | "INTERESTED"
   | "NOT_INTERESTED"
-  | "CONVERTED";
+  | "CONVERTED"
+  | "CATALOG_SENT";
 
 export type StatusCounts = Record<LeadWorkingStatus, number>;
 

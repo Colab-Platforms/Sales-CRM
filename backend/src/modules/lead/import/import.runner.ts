@@ -2,10 +2,12 @@ import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma.js";
 import { logger } from "@/utils/logger.js";
 import { classifyCustomer } from "@/lib/customerClass.js";
-import { ActivityType, AssignmentType, ImportBatchStatus, Role } from "../../../../generated/prisma/enums.js";
+import { ActivityType, AssignmentType, ImportBatchStatus, Role, type LeadWorkingStatus } from "../../../../generated/prisma/enums.js";
 import { Prisma } from "../../../../generated/prisma/client.js";
 import { readCustomer, rowProblem, type ColumnMapping, type ParsedCustomer } from "./import.columns.js";
-import { statusFromRow } from "./import.tagging.js";
+import { bucketToday } from "@/lib/leadBucket.js";
+import { loadImportTelecallers } from "./import.assignees.js";
+import { buildTelecallerIndex, readRowExtras, type TelecallerIndex, type TelecallerRef } from "./import.status.js";
 
 // BACKGROUND PROCESSING OF A STAGED FILE IMPORT. EVERY valid row becomes its own NEW lead: a phone number or email that already exists in the CRM, or repeats in the file, is NOT a reason to update, merge or skip anything.
 // The upload request only stages the rows; this runs afterwards, in small committed chunks:
@@ -22,6 +24,8 @@ export type BatchContext = {
   segmentId: string | null;
   uploaderId: string;
   uploaderRole: Role;
+  /** Telecallers the file's Assignment column may name (active salespeople; a Manager's own team only). Empty when the file has no such column. */
+  telecallers?: TelecallerIndex;
 };
 
 type RowOutcome = { id: number; status: "CREATED" | "UPDATED" | "DUPLICATE" | "FAILED"; reason: string | null; leadId: string | null };
@@ -71,15 +75,17 @@ export async function processChunk(
   sources: Map<string, string>,
 ): Promise<{ created: number; updated: number; duplicates: number; failed: number; segmentAdded: number }> {
   const outcomes: RowOutcome[] = [];
-  const importable: { row: (typeof rows)[number]; c: ParsedCustomer }[] = [];
+  const importable: { row: (typeof rows)[number]; c: ParsedCustomer; status: LeadWorkingStatus | null; assignee: TelecallerRef | null }[] = [];
+  const telecallers = ctx.telecallers ?? buildTelecallerIndex([]);
   for (const row of rows) {
     const c = readCustomer(row.data as Record<string, string>, ctx.mapping);
-    const problem = rowProblem(c);
+    const extras = readRowExtras(row.data as Record<string, string>, telecallers);
+    const problem = rowProblem(c) ?? extras.problem;
     if (problem) outcomes.push({ id: row.id, status: "FAILED", reason: problem, leadId: null });
-    else importable.push({ row, c });
+    else importable.push({ row, c, status: extras.status, assignee: extras.assignee });
   }
 
-  const creates = importable.map(({ row, c }) => ({ leadId: randomUUID(), c, rowId: row.id, status: statusFromRow(row.data as Record<string, string>) }));
+  const creates = importable.map(({ row, c, status, assignee }) => ({ leadId: randomUUID(), c, rowId: row.id, status, assignee }));
   const stamp = Date.now().toString(36).toUpperCase();
 
   await sourceIds(new Set([...creates.map((x) => x.c.sourceName?.trim() || DEFAULT_SOURCE)]), sources);
@@ -87,8 +93,9 @@ export async function processChunk(
   // ---- new leads
   if (creates.length) {
     const isManager = ctx.uploaderRole === Role.MANAGER;
+    const assignedAt = new Date();
     await tx.lead.createMany({
-      data: creates.map(({ leadId, c, status }, i) => {
+      data: creates.map(({ leadId, c, status, assignee }, i) => {
         const count = c.orderCount.state === "ok" ? c.orderCount.value : null;
         return {
           id: leadId,
@@ -103,22 +110,34 @@ export async function processChunk(
           requirement: c.requirement,
           sourceId: sources.get(c.sourceName?.trim() || DEFAULT_SOURCE),
           importBatchId: ctx.batchId,
-          assignedManagerId: isManager ? ctx.uploaderId : undefined,
+          assignedManagerId: isManager ? ctx.uploaderId : (assignee?.teamManagerId ?? undefined),
+          // the telecaller named in the file's Assignment column owns the lead (the same fields a normal assignment sets)
+          ownerId: assignee?.id,
+          groupId: assignee?.groupId ?? undefined,
+          bucketDate: assignee ? bucketToday(assignedAt) : undefined,
           orderCount: count,
           totalOrdersValue: c.totalOrdersValue,
           lastOrderAt: c.lastOrderAt,
           customerClass: classifyCustomer(count),
-          // from the file's Tagging column only; blank or unrecognised leaves the database default (NEW)
-          workingStatus: status ?? undefined,
+          // from the file's Status / Tagging column; blank leaves the database default (NEW). A NEW lead that has a telecaller is ASSIGNED underneath, exactly as a normal assignment does it.
+          workingStatus: assignee && (status ?? "NEW") === "NEW" ? "ASSIGNED" : (status ?? undefined),
           importData: (buildImportData(c) ?? undefined) as Prisma.InputJsonValue | undefined,
         };
       }),
     });
     await tx.activity.createMany({ data: creates.map(({ leadId }) => ({ leadId, type: ActivityType.LEAD_CREATED, referenceType: "LeadImportBatch", referenceId: ctx.batchId, title: "Lead created via file import" })) });
+    const named = creates.filter((x) => x.assignee);
+    if (named.length) {
+      const now = assignedAt;
+      const rowsData = named.map((x) => ({ id: randomUUID(), leadId: x.leadId, userId: x.assignee!.id, groupId: x.assignee!.groupId, assignmentType: AssignmentType.MANUAL, assignedById: ctx.uploaderId, assignedAt: now, isCurrent: true }));
+      await tx.leadAssignment.createMany({ data: rowsData });
+      await tx.activity.createMany({ data: named.map((x, i) => ({ leadId: x.leadId, actorId: ctx.uploaderId, type: ActivityType.ASSIGNMENT, referenceType: "LeadAssignment", referenceId: rowsData[i]!.id, title: `Assigned to salesperson ${x.assignee!.name}`, description: "Method: FILE_IMPORT" })) });
+    }
+    // a Manager's other imported leads go to the manager themself, as before
     if (isManager) {
       const now = new Date();
-      await tx.leadAssignment.createMany({ data: creates.map(({ leadId }) => ({ id: randomUUID(), leadId, userId: ctx.uploaderId, assignmentType: AssignmentType.MANUAL, assignedById: ctx.uploaderId, assignedAt: now, isCurrent: true })) });
-      await tx.activity.createMany({ data: creates.map(({ leadId }) => ({ leadId, actorId: ctx.uploaderId, type: ActivityType.ASSIGNMENT, referenceType: "LeadImportBatch", referenceId: ctx.batchId, title: "Auto-assigned to importing manager", description: "Method: FILE_IMPORT" })) });
+      await tx.leadAssignment.createMany({ data: creates.filter((x) => !x.assignee).map(({ leadId }) => ({ id: randomUUID(), leadId, userId: ctx.uploaderId, assignmentType: AssignmentType.MANUAL, assignedById: ctx.uploaderId, assignedAt: now, isCurrent: true })) });
+      await tx.activity.createMany({ data: creates.filter((x) => !x.assignee).map(({ leadId }) => ({ leadId, actorId: ctx.uploaderId, type: ActivityType.ASSIGNMENT, referenceType: "LeadImportBatch", referenceId: ctx.batchId, title: "Auto-assigned to importing manager", description: "Method: FILE_IMPORT" })) });
     }
     for (const x of creates) outcomes.push({ id: x.rowId, status: "CREATED", reason: null, leadId: x.leadId });
   }
@@ -161,7 +180,7 @@ export async function runImport(batchId: string): Promise<void> {
     const batch = await prisma.leadImportBatch.findUnique({ where: { id: batchId }, include: { uploadedBy: { select: { id: true, role: true } } } });
     if (!batch || batch.status !== ImportBatchStatus.PROCESSING) return;
     const stored = batch.columnMapping as { mapping?: ColumnMapping } | null;
-    const ctx: BatchContext = { batchId, mapping: stored?.mapping ?? {}, segmentId: batch.segmentId, uploaderId: batch.uploadedBy.id, uploaderRole: batch.uploadedBy.role };
+    const ctx: BatchContext = { batchId, mapping: stored?.mapping ?? {}, segmentId: batch.segmentId, uploaderId: batch.uploadedBy.id, uploaderRole: batch.uploadedBy.role, telecallers: await loadImportTelecallers({ id: batch.uploadedBy.id, role: batch.uploadedBy.role }) };
     const sources = new Map<string, string>();
     let consecutiveFailures = 0;
     for (;;) {

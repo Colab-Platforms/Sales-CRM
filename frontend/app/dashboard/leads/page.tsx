@@ -3,7 +3,7 @@
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, Upload } from "lucide-react";
+import { Plus, Upload, Users } from "lucide-react";
 import { useAuthStore } from "@/stores/auth-store";
 import { leadListQueryOptions, leadKeys } from "@/lib/api-client/queries/lead.queries";
 import { leadApi } from "@/lib/api-client/endpoints/lead.api";
@@ -14,6 +14,7 @@ import { LeadTable } from "@/components/leads/lead-table";
 import { LeadFilters, type LeadFilterState } from "@/components/leads/lead-filters";
 import { LeadSelectionToolbar } from "@/components/leads/lead-selection-toolbar";
 import { AssignManagerDialog } from "@/components/leads/assign-manager-dialog";
+import { AssignTelecallersDialog } from "@/components/leads/assign-telecallers-dialog";
 import { AssignSalespersonDialog } from "@/components/leads/assign-salesperson-dialog";
 import { BulkUpdateStatusDialog } from "@/components/leads/bulk-update-status-dialog";
 import { ImportLeadsDialog } from "@/components/leads/import-leads-dialog";
@@ -41,6 +42,7 @@ function LeadsPageContent() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [assignManagerOpen, setAssignManagerOpen] = useState(false);
   const [assignSalespersonOpen, setAssignSalespersonOpen] = useState(false);
+  const [assignTelecallersOpen, setAssignTelecallersOpen] = useState(false);
   const [updateStatusOpen, setUpdateStatusOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -132,6 +134,14 @@ function LeadsPageContent() {
         value={filters}
         onChange={changeFilters}
         role={user.role}
+        afterSegment={
+          isAdmin || isManager ? (
+            <Button variant="outline" onClick={() => setAssignTelecallersOpen(true)} data-testid="assign-telecallers-open">
+              <Users />
+              Assign Telecallers
+            </Button>
+          ) : undefined
+        }
       />
 
       {selectedIds.size > 0 && !idFilter && pageCount > 0 && selectedIds.size === pageCount && total > pageCount ? (
@@ -149,7 +159,7 @@ function LeadsPageContent() {
           count={selectedCount}
           onClear={clearSelection}
           onAssignManager={isAdmin ? () => setAssignManagerOpen(true) : undefined}
-          onAssignSalesperson={isManager || isAdmin ? () => setAssignSalespersonOpen(true) : undefined}
+          onAssignSalesperson={isAdmin ? () => setAssignTelecallersOpen(true) : isManager ? () => setAssignSalespersonOpen(true) : undefined}
           // changing the status of a filter-wide selection is not offered: it only exists for explicit ids
           onUpdateStatus={isAdmin && !useFilter ? () => setUpdateStatusOpen(true) : undefined}
           // Two different deletions (Admin only): what is selected on this page, or every lead matching the filters across all pages.
@@ -216,6 +226,19 @@ function LeadsPageContent() {
         count={selectedCount}
         onDone={() => {
           setAssignManagerOpen(false);
+          clearSelection();
+        }}
+      />
+      <AssignTelecallersDialog
+        open={assignTelecallersOpen}
+        onOpenChange={setAssignTelecallersOpen}
+        leadIds={useFilter ? [] : [...selectedIds]}
+        baseFilter={idFilter}
+        selectionFilter={useFilter ? idFilter : null}
+        selectionCount={selectedCount}
+        isAdmin={isAdmin}
+        onDone={() => {
+          setAssignTelecallersOpen(false);
           clearSelection();
         }}
       />

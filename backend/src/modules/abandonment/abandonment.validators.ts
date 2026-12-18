@@ -13,7 +13,7 @@ import type {
 
 // Same set lead.validators.ts's workingStatusEnum allows - excludes DEACTIVATED, which isn't a
 // status a user picks directly.
-const leadWorkingStatusEnum = z.enum(["NEW", "ASSIGNED", "RINGING", "BUSY", "CALL_BACK", "FOLLOW_UP", "SWITCHED_OFF", "DND", "NOT_REACHABLE", "INTERESTED", "NOT_INTERESTED", "CONVERTED"]);
+const leadWorkingStatusEnum = z.enum(["NEW", "ASSIGNED", "RINGING", "BUSY", "CALL_BACK", "FOLLOW_UP", "SWITCHED_OFF", "DND", "NOT_REACHABLE", "INTERESTED", "NOT_INTERESTED", "CONVERTED", "CATALOG_SENT"]);
 
 const idParams = z.object({ id: z.uuid({ error: "Invalid abandonment id" }) });
 const leadIdParams = z.object({ leadId: z.uuid({ error: "Invalid lead id" }) });

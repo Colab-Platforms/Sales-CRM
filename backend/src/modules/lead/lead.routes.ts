@@ -9,6 +9,7 @@ import {
   getAssignmentHistory,
   bulkAssignManager,
   bulkAssignSalesperson,
+  assignTelecallers,
   bulkUpdateStatus,
   previewBulkDelete,
   bulkDeleteLeads,
@@ -37,6 +38,8 @@ router.delete("/leads/:id", requireRole(Role.ADMIN), deleteLead);
 
 router.post("/leads/bulk/assign-manager", requireRole(Role.ADMIN), bulkAssignManager);
 router.post("/leads/bulk/assign-salesperson", requireRole(Role.ADMIN, Role.MANAGER), bulkAssignSalesperson);
+// Assign telecallers by status category or ticked leads, round robin or manual counts (preview, then confirm). Admin: any lead; Manager: only their own leads and team.
+router.post("/leads/bulk/assign-plan", requireRole(Role.ADMIN, Role.MANAGER), assignTelecallers);
 router.post("/leads/bulk/update-status", requireRole(Role.ADMIN), bulkUpdateStatus);
 // Bulk deletion: ADMIN only, like deleting one lead. Leads that have orders are never deleted (see LeadService.bulkDeleteLeads).
 router.post("/leads/bulk/delete/preview", requireRole(Role.ADMIN), previewBulkDelete);
