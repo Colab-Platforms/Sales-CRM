@@ -330,4 +330,15 @@ export interface AssignPlanResult {
   groups: { label: string; total: number; mode: "ROUND_ROBIN" | "MANUAL"; distribution: { salespersonId: string; name: string; count: number }[] }[];
   assignedCount?: number;
   unchangedCount?: number;
+  /** Present when the save is big: it runs on the server in chunks; poll assignJob(job.id). */
+  job?: AssignJobStatus;
+}
+export interface AssignJobStatus {
+  id: string;
+  status: "RUNNING" | "DONE" | "FAILED";
+  total: number;
+  processed: number;
+  assignedCount: number;
+  unchangedCount: number;
+  error: string | null;
 }

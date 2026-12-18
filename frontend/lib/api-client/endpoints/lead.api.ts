@@ -7,6 +7,7 @@ import type {
   BulkAssignSalespersonPayload,
   AssignPlanGroup,
   AssignPlanResult,
+  AssignJobStatus,
   BulkDeletePayload,
   BulkDeletePreview,
   BulkDeleteResult,
@@ -74,6 +75,10 @@ export const leadApi = {
   async assignPlan(groups: AssignPlanGroup[], confirm: boolean): Promise<AssignPlanResult> {
     const res = await apiClient.post<ApiEnvelope<AssignPlanResult>>("/lead/leads/bulk/assign-plan", { groups, confirm }, { timeout: 300_000 });
     return res.data.data;
+  },
+
+  async assignJob(jobId: string): Promise<AssignJobStatus> {
+    return (await apiClient.get<ApiEnvelope<AssignJobStatus>>(`/lead/leads/bulk/assign-plan/${jobId}`)).data.data;
   },
 
   async bulkAssignSalesperson(payload: BulkAssignSalespersonPayload): Promise<{ assignedCount: number; unchangedCount?: number }> {

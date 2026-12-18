@@ -126,13 +126,38 @@ export function AssignTelecallersDialog({
   const ready = keys.length > 0 && problems.every(([, p]) => p === null);
 
   const previewMutation = useMutation({ mutationFn: () => leadApi.assignPlan(keys.map((k) => groupFor(k)), false), onSuccess: setReview });
+  const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null);
   const confirmMutation = useMutation({
-    mutationFn: () => leadApi.assignPlan(keys.map((k, i) => groupFor(k, review!.groups[i]!.total)), true),
+    // A big save is a server-side job (chunked, one transaction per chunk): start it, then poll. A lost poll is only retried - the job keeps running, and repeating a finished chunk changes nothing.
+    mutationFn: async () => {
+      const r = await leadApi.assignPlan(keys.map((k, i) => groupFor(k, review!.groups[i]!.total)), true);
+      if (!r.job) return { assignedCount: r.assignedCount ?? 0, unchangedCount: r.unchangedCount ?? 0 };
+      let misses = 0;
+      setProgress({ processed: 0, total: r.job.total });
+      for (;;) {
+        await new Promise((res) => setTimeout(res, 1500));
+        try {
+          const j = await leadApi.assignJob(r.job.id);
+          misses = 0;
+          setProgress({ processed: j.processed, total: j.total });
+          if (j.status === "FAILED") throw new Error(j.error ?? "The assignment stopped.");
+          if (j.status === "DONE") return { assignedCount: j.assignedCount, unchangedCount: j.unchangedCount };
+        } catch (e) {
+          if (e instanceof Error && e.message && /already assigned|stopped/.test(e.message)) throw e;
+          if (++misses >= 20) throw new Error("Lost contact with the server while the assignment was running. It may still be running or may have finished: check the leads, then run it again if needed - leads already assigned are skipped.");
+        }
+      }
+    },
     onSuccess: (r) => {
+      setProgress(null);
       const unchanged = r.unchangedCount ?? 0;
       toast.success(`${n(r.assignedCount ?? 0)} lead(s) assigned${unchanged > 0 ? `, ${n(unchanged)} already with that telecaller` : ""}.`);
       void queryClient.invalidateQueries({ queryKey: leadKeys.all });
       onDone();
+    },
+    onError: () => {
+      setProgress(null);
+      void queryClient.invalidateQueries({ queryKey: leadKeys.all });
     },
   });
   const error = previewMutation.error ?? confirmMutation.error;
@@ -232,7 +257,7 @@ export function AssignTelecallersDialog({
             {review ? (
               <>
                 <Button variant="outline" onClick={() => { setReview(null); confirmMutation.reset(); }} disabled={confirmMutation.isPending}>Back</Button>
-                <Button onClick={() => confirmMutation.mutate()} disabled={confirmMutation.isPending} data-testid="assign-confirm">{confirmMutation.isPending ? "Assigning…" : "Confirm assignment"}</Button>
+                <Button onClick={() => confirmMutation.mutate()} disabled={confirmMutation.isPending} data-testid="assign-confirm">{confirmMutation.isPending ? (progress ? `Assigning… ${n(progress.processed)} of ${n(progress.total)}` : "Assigning…") : "Confirm assignment"}</Button>
               </>
             ) : (
               <>

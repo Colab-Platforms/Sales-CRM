@@ -315,6 +315,26 @@ describe("Assign telecallers on real tables", () => {
     assert.equal(await prisma.activity.count({ where: { leadId: { in: ids }, type: "REASSIGNMENT" } }), 0);
   });
 
+  it("11,680 leads: the save becomes a background job, progress is polled, 5,840 each, and repeating it assigns nothing twice", async () => {
+    const ids = await pool("big", 11_680, "CONVERTED");
+    const start = await plan([{ label: "Converted", filter: { workingStatus: "CONVERTED", search: P }, mode: "ROUND_ROBIN", salespersonIds: [u.arun, u.chetan], expectedTotal: 11_680 }], true);
+    assert.equal(start.status, 202, JSON.stringify(start.json));
+    const jobId = start.json.data.job.id;
+    let job: any;
+    for (let i = 0; i < 600; i++) { job = (await api("admin", "GET", `/lead/leads/bulk/assign-plan/${jobId}`)).json.data; if (job.status !== "RUNNING") break; await new Promise((r) => setTimeout(r, 250)); }
+    assert.equal(job.status, "DONE", JSON.stringify(job));
+    assert.deepEqual([job.processed, job.assignedCount, job.unchangedCount], [11_680, 11_680, 0]);
+    assert.deepEqual(await owners(ids), { [u.arun!]: 5840, [u.chetan!]: 5840 });
+    assert.equal(await prisma.leadAssignment.count({ where: { leadId: { in: ids }, isCurrent: true } }), 11_680);
+    assert.equal((await api("chetan", "GET", `/lead/leads/bulk/assign-plan/${jobId}`)).status, 403, "telecallers cannot read it");
+    assert.equal((await api("hr", "GET", `/lead/leads/bulk/assign-plan/${jobId}`)).status, 403);
+    const again = await plan([{ label: "Converted", filter: { workingStatus: "CONVERTED", search: P }, mode: "ROUND_ROBIN", salespersonIds: [u.arun, u.chetan] }], true);
+    let j2: any = again.json.data.job;
+    for (let i = 0; i < 600 && j2.status === "RUNNING"; i++) { await new Promise((r) => setTimeout(r, 250)); j2 = (await api("admin", "GET", `/lead/leads/bulk/assign-plan/${j2.id}`)).json.data; }
+    assert.deepEqual([j2.status, j2.assignedCount, j2.unchangedCount], ["DONE", 0, 11_680], "a repeat changes nothing");
+    assert.equal(await prisma.leadAssignment.count({ where: { leadId: { in: ids } } }), 11_680, "no duplicate history rows");
+  });
+
   it("concurrent requests for the same leads queue on the row locks: one winner per lead, one current history row, no deadlock", async () => {
     const ids = await pool("cc", 200, "CALL_BACK");
     const svc = new LeadService();
