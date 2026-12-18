@@ -16,6 +16,7 @@ import { getIngestionStatus, FASTRR_PROVIDER, type IngestionStatus } from "./aba
 import { reconcileFailedAbandonmentEvents, type ReconcileResult } from "../shiprocket/shiprocket.abandonment.reconcile.js";
 import { abandonmentStore } from "../shiprocket/shiprocket.abandonment.store.js";
 import { cachedDuplicateCheckoutIds } from "../orders/abandoned.dashboard.canonical.js";
+import type { AbandonmentAssignPlanBody } from "./abandonment.types.js";
 import { buildPlan, PlanConflictError } from "./abandonment.assign-plan.js";
 import { fullName } from "../orders/orders.filters.js";
 import { abandonmentDerivedWhere, buildAbandonmentListWhere, buildAbandonmentSummary, mapAbandonmentListRow, classifyCallStatus, scopedAbandonmentWhere, type AbandonmentListRow, abandonmentLeadScope, canAccessRecordings } from "./abandonment.filters.js";
@@ -104,13 +105,13 @@ const PAGE_SELECT = {
 const ITEM_OPTIONS_SCAN_LIMIT = 5000;
 const itemOptionRows = ttlCache<{ id: string; cartSnapshot: Prisma.JsonValue }[]>(10 * 60_000);
 /** The most abandoned leads one "Select all" can pick (a bulk assign of more than this is split by narrowing the filter). */
-export const MAX_SELECT_ALL = 1000;
+export const MAX_SELECT_ALL = 50_000;
 
 class AbandonmentService {
   // `db` and `leadService` default to the real ones; tests pass a rolled-back transaction and a recording stub.
   constructor(
     private readonly db: DbClient = prisma,
-    private readonly leadService: Pick<LeadService, "bulkAssignManagers" | "bulkAssignSalespersons" | "bulkAssignSalespersonsByStaff" | "bulkAssignPlanned" | "bulkUpdateStatus"> = new LeadService(),
+    private readonly leadService: Pick<LeadService, "bulkAssignManagers" | "bulkAssignSalespersons" | "bulkAssignSalespersonsByStaff" | "bulkAssignPlanned" | "bulkUpdateStatus" | "planResolvedLeads" | "getAssignmentJob"> = new LeadService(),
     // The store's own order history (read-only). Injectable so tests use a fake and never reach Shopify; pass null to skip it.
     private readonly liveHistory: LiveHistoryClientFactory | null = defaultLiveHistoryClient,
   ) {}
@@ -491,6 +492,40 @@ class AbandonmentService {
     }
     const result = await this.leadService.bulkAssignPlanned({ id: user.id, role: user.role }, plan, body.method === "ROUND_ROBIN" ? AssignmentType.ROUND_ROBIN : AssignmentType.MANUAL, this.db as never);
     return { ...result, selectedCount: unique.length };
+  }
+
+  /**
+   * "Assign telecallers" for the Abandoned Leads page, for a selection of ANY size. The selection is either the ticked ids, or the page's FILTERS (+ the few leads un-ticked since): the server
+   * resolves them itself, so thousands of ids never travel in a request. Equal (round robin) or manual counts; `apply:false` previews; a big save is the same chunked, retry-safe job as the Leads page.
+   * Leads that already have a telecaller are reassigned (history closed and re-recorded); leads outside the caller's scope are never reachable.
+   */
+  async planTelecallerAssignment(user: AuthUser, body: AbandonmentAssignPlanBody) {
+    if (user.role !== Role.ADMIN && user.role !== Role.MANAGER && user.role !== Role.HR) throw new ApiError("You do not have permission to assign leads", STATUS_CODES.FORBIDDEN);
+    const scope = this.scopeWhere(user);
+    let rows: { id: string; leadId: string }[];
+    if (body.filters) {
+      this.assertOwnTelecallerFilter(user, body.filters);
+      const where = await this.listWhere(body.filters, scope, user.role);
+      rows = await this.db.abandonment.findMany({
+        where: body.excludeIds?.length ? { AND: [where, { id: { notIn: body.excludeIds } }] } : where,
+        select: { id: true, leadId: true },
+        orderBy: [{ detectedAt: "desc" }, { createdAt: "desc" }, { id: "asc" }],
+      });
+    } else {
+      const unique = [...new Set(body.abandonmentIds ?? [])];
+      rows = [];
+      for (let i = 0; i < unique.length; i += 5000) {
+        rows.push(...(await this.db.abandonment.findMany({ where: { id: { in: unique.slice(i, i + 5000) }, ...(Object.keys(scope).length > 0 ? { lead: scope } : {}) }, select: { id: true, leadId: true } })));
+      }
+      if (rows.length !== unique.length) throw new ApiError("One or more abandoned leads not found", STATUS_CODES.NOT_FOUND);
+    }
+    if (rows.length === 0) throw new ApiError("There are no abandoned leads in this selection", STATUS_CODES.BAD_REQUEST);
+    const leadIds = [...new Set(rows.map((r) => r.leadId))];
+    return this.leadService.planResolvedLeads(user, leadIds, { mode: body.mode, salespersonIds: body.salespersonIds, counts: body.counts }, body.apply, body.expectedTotal);
+  }
+
+  getAssignmentJob(user: AuthUser, id: string) {
+    return this.leadService.getAssignmentJob(user, id);
   }
 
   /** The original "all selected leads to one telecaller" assignment, exactly as it always worked (admin / HR directly, a manager inside their team). */

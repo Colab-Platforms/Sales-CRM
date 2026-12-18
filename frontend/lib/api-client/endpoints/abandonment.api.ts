@@ -1,7 +1,7 @@
 import { apiClient } from "../client";
 import { encodeItemKeys, type ItemOption } from "../../abandonment-items";
 import type { ApiEnvelope } from "../types/common.types";
-import type { ImportPreviewResult } from "../types/lead.types";
+import type { AssignJobStatus, ImportPreviewResult } from "../types/lead.types";
 import type {
   AbandonmentDetail,
   AutoAssignConfig,
@@ -21,6 +21,8 @@ import type {
   OrderPrefill,
   RedistributeAbsentResult,
   TelecallerSummary,
+  AbandonmentAssignPlanPayload,
+  AbandonmentAssignPlanResult,
 } from "../types/abandonment.types";
 
 // `items` travels as one comma list of URL-encoded keys (a product name may itself contain commas); axios drops undefined params,
@@ -68,6 +70,16 @@ export const abandonmentApi = {
   async bulkAssignManager(payload: BulkAssignManagerPayload): Promise<{ assignedCount: number }> {
     const res = await apiClient.post<ApiEnvelope<{ assignedCount: number }>>("/abandonments/bulk/assign-manager", payload);
     return res.data.data;
+  },
+
+  /** Assign telecallers to a selection of any size (ticked ids, or the list filters). A big save returns a job: poll assignJob. */
+  async assignPlan(payload: AbandonmentAssignPlanPayload): Promise<AbandonmentAssignPlanResult> {
+    const res = await apiClient.post<ApiEnvelope<AbandonmentAssignPlanResult>>("/abandonments/bulk/assign-plan", payload, { timeout: 300_000 });
+    return res.data.data;
+  },
+
+  async assignJob(jobId: string): Promise<AssignJobStatus> {
+    return (await apiClient.get<ApiEnvelope<AssignJobStatus>>(`/abandonments/bulk/assign-plan/${jobId}`)).data.data;
   },
 
   async bulkAssignSalesperson(payload: BulkAssignSalespersonPayload): Promise<BulkAssignSalespersonResult> {

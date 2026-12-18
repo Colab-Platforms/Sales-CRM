@@ -9,6 +9,7 @@ import { AbandonmentRecordingsService } from "./abandonment.recordings.js";
 import { RecordingExportService } from "./recording-export.service.js";
 import { CallRecordingsService, parseCallRecordingFilters } from "./call-recordings.service.js";
 import {
+  validateAssignPlan,
   validateBulkAssignManager,
   validateBulkAssignSalesperson,
   validateBulkUpdateLeadStatus,
@@ -172,6 +173,26 @@ export const bulkAssignSalesperson = async (req: AuthRequest, res: Response): Pr
     const { error, value } = validateBulkAssignSalesperson(req.body);
     if (error) return void bad(res, error.message);
     sendResponse(res, true, await service.bulkAssignSalesperson(req.user!, value), "Abandoned leads assigned to salesperson successfully.", STATUS_CODES.OK);
+  } catch (error: any) {
+    fail(res, error);
+  }
+};
+
+export const assignTelecallerPlan = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { error, value } = validateAssignPlan(req.body);
+    if (error) return void bad(res, error.message);
+    const result = await service.planTelecallerAssignment(req.user!, value);
+    if ("job" in result) return void sendResponse(res, true, result, "Assignment started.", 202);
+    sendResponse(res, true, result, result.applied ? "Abandoned leads assigned." : "OK", STATUS_CODES.OK);
+  } catch (error: any) {
+    fail(res, error);
+  }
+};
+
+export const getAssignTelecallerJob = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    sendResponse(res, true, service.getAssignmentJob(req.user!, String(req.params.jobId)), "OK", STATUS_CODES.OK);
   } catch (error: any) {
     fail(res, error);
   }

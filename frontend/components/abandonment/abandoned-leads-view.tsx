@@ -17,7 +17,7 @@ import { AbandonmentTable, AbandonmentTableSkeleton } from "@/components/abandon
 import { OrdersPagination } from "@/components/orders/orders-pagination";
 import { LeadSelectionToolbar } from "@/components/leads/lead-selection-toolbar";
 import { AssignAbandonmentManagerDialog } from "@/components/abandonment/assign-manager-dialog";
-import { AssignAbandonmentSalespersonDialog } from "@/components/abandonment/assign-salesperson-dialog";
+import { AssignAbandonmentSalespersonDialog, type AssignSelection } from "@/components/abandonment/assign-salesperson-dialog";
 import { AbandonmentBulkUpdateStatusDialog } from "@/components/abandonment/bulk-update-status-dialog";
 import { ManagerAutoAssignToggle, RedistributeAbsentCard, SalespersonAutoAssignToggle } from "@/components/abandonment/auto-assign-toggle";
 import { AbandonmentDateRangeFilter, DATE_RANGE_LABEL, DEFAULT_DATE_RANGE, parseDateRange } from "@/components/abandonment/abandonment-date-range";
@@ -194,11 +194,10 @@ export function AbandonedLeadsView() {
   });
   const itemOptions = useQuery(abandonmentItemOptionsQueryOptions());
   const queryClient = useQueryClient();
-  // Lead names for the Manual assignment list: remembered from every page that was shown and from "Select all", so leads picked across pages are named.
-  const leadLabels = useRef(new Map<string, { name: string; leadNumber: string }>());
-  useEffect(() => {
-    for (const item of data?.items ?? []) leadLabels.current.set(item.id, { name: item.lead.name, leadNumber: item.lead.leadNumber });
-  }, [data]);
+  // "Select all N" remembers WHICH filters it was made under and every id they matched. While the selection is still "all of those minus a few un-ticked", an assignment sends the filters
+  // (+ the un-ticked ids) instead of thousands of ids.
+  const [matchingBase, setMatchingBase] = useState<{ filters: Record<string, unknown>; ids: Set<string> } | null>(null);
+  const excludedFromMatching = useMemo(() => (matchingBase ? [...matchingBase.ids].filter((id) => !selectedIds.has(id)) : []), [matchingBase, selectedIds]);
   const [downloadingLeads, setDownloadingLeads] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
   const [selectAllError, setSelectAllError] = useState<string | null>(null);
@@ -216,6 +215,7 @@ export function AbandonedLeadsView() {
 
   function clearSelection() {
     setSelectedIds(new Set());
+    setMatchingBase(null);
     setSelectAllError(null);
   }
 
@@ -233,6 +233,18 @@ export function AbandonedLeadsView() {
   function toggleAll(checked: boolean) {
     if (!data) return;
     setSelectionNotice(null);
+    if (matchingBase) {
+      // after "Select all N": the header box ticks / un-ticks this page only, the rest of the selection stays
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const item of data.items) {
+          if (checked) next.add(item.id);
+          else next.delete(item.id);
+        }
+        return next;
+      });
+      return;
+    }
     setSelectedIds(checked ? new Set(data.items.map((item) => item.id)) : new Set());
   }
 
@@ -242,10 +254,13 @@ export function AbandonedLeadsView() {
     setSelectingAll(true);
     setSelectAllError(null);
     try {
-      const result = await abandonmentApi.listMatchingIds({ ...toApiFilters(filters, apiRange), ...(bucketOnly ? { bucket: "TODAY" as const } : {}), ...(salespersonId ? { salespersonId } : {}), ...(assignment ? { assignment } : {}), ...(pending ? { pending: "true" as const } : {}) });
-      for (const l of result.labels) leadLabels.current.set(l.id, { name: l.name, leadNumber: l.leadNumber });
+      const matchParams = { ...toApiFilters(filters, apiRange), ...(bucketOnly ? { bucket: "TODAY" as const } : {}), ...(salespersonId ? { salespersonId } : {}), ...(assignment ? { assignment } : {}) };
+      const result = await abandonmentApi.listMatchingIds(matchParams);
+      const { items, ...rest } = matchParams as ListAbandonmentsParams;
+      const wire: Record<string, unknown> = { ...Object.fromEntries(Object.entries(rest).filter(([k, v]) => k !== "page" && k !== "pageSize" && v !== undefined && v !== "")), ...(items && items.length > 0 ? { items: encodeItemKeys(items) } : {}) };
       setSelectedIds(new Set(result.ids));
-      if (result.capped) setSelectAllError(`Only the first ${result.ids.length} of ${result.total} matches were selected. Narrow the filters to assign the rest.`);
+      setMatchingBase({ filters: wire, ids: new Set(result.ids) });
+      if (result.capped) setSelectAllError(`${result.ids.length} of ${result.total} matches are ticked for downloads and status changes; an assignment still covers all ${result.total}.`);
     } catch (e) {
       setSelectAllError(getErrorMessage(e, "Could not select all matching leads."));
     } finally {
@@ -281,6 +296,12 @@ export function AbandonedLeadsView() {
     } finally {
       setDownloadingLeads(false);
     }
+  }
+
+  // What an assignment covers: the filters (+ the few un-ticked) while the selection is still "everything the filters matched", otherwise the ticked ids.
+  function assignSelection(): AssignSelection {
+    if (matchingBase && excludedFromMatching.length <= 500) return { filters: matchingBase.filters, excludeIds: excludedFromMatching };
+    return { abandonmentIds: [...selectedIds] };
   }
 
   function toggleOne(id: string, checked: boolean) {
@@ -514,8 +535,8 @@ export function AbandonedLeadsView() {
       <AssignAbandonmentSalespersonDialog
         open={assignSalespersonOpen}
         onOpenChange={setAssignSalespersonOpen}
-        abandonmentIds={[...selectedIds]}
-        labelOf={(id) => leadLabels.current.get(id)}
+        selection={assignSelection()}
+        count={selectedIds.size}
         onDone={() => {
           setAssignSalespersonOpen(false);
           clearSelection();
