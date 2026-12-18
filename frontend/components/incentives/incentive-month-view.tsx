@@ -5,7 +5,7 @@ import { BadgeCheck, CircleCheck, CircleDashed, CircleX, IndianRupee, Layers, Wa
 import { StatCard } from "@/components/dashboard/stat-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import type { IncentiveCondition, IncentiveDailyRow, IncentiveMonth, IncentiveStatus, Light } from "@/lib/api-client/types/incentives.types";
+import type { IncentiveCondition, IncentiveDailyRow, IncentiveOrderRow, IncentiveMonth, IncentiveStatus, Light } from "@/lib/api-client/types/incentives.types";
 import { cn } from "@/lib/utils";
 
 export const inr = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`;
@@ -129,7 +129,7 @@ export function IncentiveMonthView({ data }: { data: IncentiveMonth }) {
       <DailyTable rows={r.daily} />
 
       <Dialog open={open !== null} onOpenChange={(o) => (!o ? setOpen(null) : undefined)}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
           {open ? (
             <>
               <DialogHeader>
@@ -146,6 +146,7 @@ export function IncentiveMonthView({ data }: { data: IncentiveMonth }) {
                   </li>
                 ))}
               </ul>
+              <ConditionData condition={open} daily={r.daily} orders={r.orderRows} targets={r.targets} />
             </>
           ) : null}
         </DialogContent>
@@ -256,5 +257,103 @@ function DailyTable({ rows }: { rows: IncentiveDailyRow[] }) {
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  DELIVERED: "Delivered",
+  RETURNED: "Returned",
+  SHIPPED: "In transit",
+  OUT_FOR_DELIVERY: "Out for delivery",
+  CONFIRMED: "Not dispatched",
+  PROCESSING: "Not dispatched",
+  PENDING_PAYMENT: "Not dispatched",
+  DRAFT: "Not dispatched",
+};
+
+const DATA_TABLE = "w-full text-sm [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap";
+const HEAD = "sticky top-0 bg-muted text-xs text-muted-foreground";
+
+/** The rows behind a condition: the orders for Prepaid / Delivery / Orders, the days for Attendance / Net login / Calls. */
+function ConditionData({ condition, daily, orders, targets }: { condition: IncentiveCondition; daily: IncentiveDailyRow[]; orders?: IncentiveOrderRow[]; targets?: { netLoginMinutes: number; dailyCalls: number } }) {
+  const k = condition.key;
+  if (k === "PREPAID" || k === "DELIVERY" || k === "AVG_ORDERS") {
+    if (!orders) return <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">The order list is not available for this month (it was frozen before order details were kept, or Shopify could not be read).</p>;
+    const rows = k === "PREPAID" ? orders.filter((o) => o.mode === "PREPAID") : k === "DELIVERY" ? orders.filter((o) => o.status === "DELIVERED") : orders;
+    const heading = k === "PREPAID" ? "Prepaid orders" : k === "DELIVERY" ? "Delivered orders" : "All counted orders";
+    return (
+      <div className="space-y-2">
+        <p className="text-sm font-medium">
+          {heading} <span className="font-normal text-muted-foreground">({rows.length} of {orders.length})</span>
+        </p>
+        <div className="max-h-80 overflow-auto rounded-md border">
+          <table className={DATA_TABLE}>
+            <thead className={HEAD}>
+              <tr>
+                <th className="px-3 py-2 text-left font-medium">Order</th>
+                <th className="px-3 py-2 text-left font-medium">Date</th>
+                <th className="px-3 py-2 text-left font-medium">Customer</th>
+                <th className="px-3 py-2 text-right font-medium">Total</th>
+                <th className="px-3 py-2 text-left font-medium">Payment</th>
+                <th className="px-3 py-2 text-left font-medium">Delivery</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-6 text-center text-muted-foreground">No orders yet.</td>
+                </tr>
+              ) : (
+                rows.map((o) => (
+                  <tr key={o.number} className="border-t border-border/60">
+                    <td className="px-3 py-1.5 font-medium">{o.number}</td>
+                    <td className="px-3 py-1.5">{dayLabel(o.date)}</td>
+                    <td className="max-w-40 truncate px-3 py-1.5">{o.customer ?? "—"}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{inr(o.total)}</td>
+                    <td className="px-3 py-1.5">{o.mode === "PREPAID" ? "Prepaid" : o.mode === "COD" ? "COD" : "—"}</td>
+                    <td className="px-3 py-1.5">{ORDER_STATUS_LABEL[o.status] ?? o.status}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+  const days = daily.filter((d) => d.status !== "UPCOMING").reverse();
+  const show = { att: k === "ATTENDANCE", login: k === "NET_LOGIN", calls: k === "DAILY_CALLS" };
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-medium">Day by day</p>
+      <div className="max-h-80 overflow-auto rounded-md border">
+        <table className={DATA_TABLE}>
+          <thead className={HEAD}>
+            <tr>
+              <th className="px-3 py-2 text-left font-medium">Date</th>
+              <th className="px-3 py-2 text-left font-medium">Attendance</th>
+              {show.login ? <th className="px-3 py-2 text-right font-medium">Net login</th> : null}
+              {show.calls ? <th className="px-3 py-2 text-right font-medium">Calls</th> : null}
+              <th className="px-3 py-2 text-left font-medium">Counts</th>
+            </tr>
+          </thead>
+          <tbody>
+            {days.map((d) => {
+              const present = d.attendance === "PRESENT";
+              const counts = show.att ? present : show.login ? present && d.netLoginMinutes >= (targets?.netLoginMinutes ?? 480) : present && d.calls >= (targets?.dailyCalls ?? 100);
+              return (
+                <tr key={d.date} className="border-t border-border/60">
+                  <td className="px-3 py-1.5">{dayLabel(d.date)}</td>
+                  <td className="px-3 py-1.5">{present ? "Present" : d.attendance === "PENDING" ? "Not yet" : d.attendance === "ABSENT" ? "Absent" : "—"}</td>
+                  {show.login ? <td className="px-3 py-1.5 text-right tabular-nums">{hours(d.netLoginMinutes)}</td> : null}
+                  {show.calls ? <td className="px-3 py-1.5 text-right tabular-nums">{d.calls}</td> : null}
+                  <td className={cn("px-3 py-1.5 font-medium", counts ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")}>{counts ? "Yes" : "No"}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

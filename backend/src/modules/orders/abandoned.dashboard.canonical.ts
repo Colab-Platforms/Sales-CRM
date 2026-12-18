@@ -67,12 +67,17 @@ const rowsFor = async (db: Pick<DbClient, "$queryRaw">, from: Date, to: Date, le
  * Therefore, for every lead that has a row in the range, that lead's WHOLE earlier history is loaded and classified together with the range, and only the range's rows are returned. Leads with nothing in the range cost nothing.
  */
 export async function duplicateCheckoutIds(db: Pick<DbClient, "$queryRaw">, range: { start: Date; end: Date }): Promise<string[]> {
+  return (await duplicateRows(db, range)).map((d) => d.id);
+}
+
+async function duplicateRows(db: Pick<DbClient, "$queryRaw">, range: { start: Date; end: Date }): Promise<CheckoutRow[]> {
   const inRange = await rowsFor(db, range.start, range.end);
   const leads = [...new Set(inRange.map((r) => r.leadId))];
   const history = leads.length > 0 ? await rowsFor(db, new Date(0), range.start, leads) : [];
-  const startMs = range.start.getTime();
-  return classifyCheckouts([...history, ...inRange]).flatMap((c) => c.duplicates.filter((d) => d.at.getTime() >= startMs).map((d) => d.id));
+  return duplicatesFrom([...history, ...inRange], range.start);
 }
+
+const duplicatesFrom = (rows: CheckoutRow[], start: Date): CheckoutRow[] => classifyCheckouts(rows).flatMap((c) => c.duplicates.filter((d) => d.at.getTime() >= start.getTime()));
 
 export interface DuplicateGroup {
   day: string;
@@ -105,19 +110,46 @@ export async function duplicateReport(db: Pick<DbClient, "$queryRaw">, range: { 
   return out.sort((a, b) => a.day.localeCompare(b.day) || a.canonicalId.localeCompare(b.canonicalId));
 }
 
-// The Abandoned Leads list reloads often and classifies from its first day, which costs ~0.5-0.9 s on 12.5k rows and grows with the table. Duplicates change slowly (a new re-entry), so the list may use a result up to
-// CACHE_TTL_MS old. The window is ALWAYS open-ended (from `start` to tomorrow), so the key is the exact start only: a different start is a different entry and a result never covers less than was asked for.
-// Keyed per database client (the app's shared client in production; every test transaction is its own client, so tests never see another test's result).
-const CACHE_TTL_MS = 60_000;
-const cache = new WeakMap<object, Map<number, { at: number; ids: string[] }>>();
+// The Abandoned Leads list reloads often, and classifying from its first day reads the whole table (~0.5-0.9 s on 12.5k rows, and growing). So the full result is kept for CACHE_TTL_MS, and every later call only re-classifies
+// the leads whose checkouts were added or changed since the last look: a new re-entry is hidden on the next load without reading everything again. The window is ALWAYS open-ended (from `start` to tomorrow), so the key is
+// the exact start only. Keyed per database client (the app's shared client in production; every test transaction is its own client, so tests never see another test's result).
+const CACHE_TTL_MS = 10 * 60_000;
+const CHANGE_OVERLAP_MS = 60_000; // a row is stamped before its transaction commits (and clocks differ a little), so each look overlaps the previous one
+const MAX_CHANGED_LEADS = 500; // beyond this (a bulk assignment) one full read is cheaper than patching
+interface CacheEntry { builtAt: number; checkedAt: number; byLead: Map<string, string[]> }
+const cache = new WeakMap<object, Map<number, CacheEntry>>();
+
+const groupByLead = (rows: CheckoutRow[], into = new Map<string, string[]>()) => {
+  for (const r of rows) into.set(r.leadId, [...(into.get(r.leadId) ?? []), r.id]);
+  return into;
+};
+
 export async function cachedDuplicateCheckoutIds(db: Pick<DbClient, "$queryRaw">, from: { start: Date }, now: () => number = Date.now): Promise<string[]> {
-  const perDb = cache.get(db) ?? new Map<number, { at: number; ids: string[] }>();
+  const perDb = cache.get(db) ?? new Map<number, CacheEntry>();
   cache.set(db, perDb);
   const key = from.start.getTime();
-  const hit = perDb.get(key);
-  if (hit && now() - hit.at < CACHE_TTL_MS) return hit.ids;
-  const ids = await duplicateCheckoutIds(db, { start: from.start, end: new Date(now() + 86_400_000) });
-  perDb.set(key, { at: now(), ids });
+  const at = now();
+  const end = new Date(at + 86_400_000);
+  let entry = perDb.get(key);
+  if (entry && at - entry.builtAt < CACHE_TTL_MS) {
+    const since = new Date(entry.checkedAt - CHANGE_OVERLAP_MS);
+    const changed = await db.$queryRaw<{ lead_id: string }[]>(Prisma.sql`
+      SELECT DISTINCT a.lead_id::text AS lead_id FROM abandonments a
+      WHERE a.type = 'CHECKOUT'::abandonment_type AND a.updated_at >= ${since}
+      LIMIT ${MAX_CHANGED_LEADS + 1}`);
+    if (changed.length <= MAX_CHANGED_LEADS) {
+      if (changed.length > 0) {
+        const leads = changed.map((c) => c.lead_id);
+        const fresh = duplicatesFrom(await rowsFor(db, new Date(0), end, leads), from.start);
+        for (const lead of leads) entry.byLead.delete(lead);
+        groupByLead(fresh, entry.byLead);
+      }
+      entry.checkedAt = Math.max(entry.checkedAt, at);
+      return [...entry.byLead.values()].flat();
+    }
+  }
+  entry = { builtAt: at, checkedAt: at, byLead: groupByLead(await duplicateRows(db, { start: from.start, end })) };
+  perDb.set(key, entry);
   if (perDb.size > 50) for (const k of [...perDb.keys()].slice(0, perDb.size - 50)) perDb.delete(k); // bounded
-  return ids;
+  return [...entry.byLead.values()].flat();
 }

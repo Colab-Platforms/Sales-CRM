@@ -103,7 +103,7 @@ describe("notifyOrderConfirmation", () => {
     const throwingDb = { whatsAppConversation: { findUnique: async () => { throw new Error("db down"); } } } as unknown as DbClient;
     const result = await notifyOrderConfirmation(throwingDb, USER, orderParams, {});
     assert.equal(result.sent, false);
-    assert.equal(result.reason, "db down");
+    assert.equal(result.reason, "WhatsApp notification failed"); // an internal error's own text never reaches the user
   });
 });
 

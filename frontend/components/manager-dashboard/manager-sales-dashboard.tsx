@@ -30,6 +30,7 @@ import {
   type DashboardFilters,
 } from "@/lib/manager-analytics";
 import { exportReportXlsx } from "@/lib/report-xlsx";
+import { abandonedLeadsHref } from "@/lib/abandoned-leads-href";
 import { FilterBar } from "./filters";
 import { KpiCard } from "./kpi-card";
 import { LeadFunnel } from "./lead-funnel";
@@ -183,6 +184,7 @@ export function ManagerSalesDashboard({
           {view === "overview" ? (
             <>
               <Kpis data={data} />
+              <AllTimeLeadCards people={data.salespeople} salespersonId={filters.salespersonId} />
 
               <div className="grid gap-6 xl:grid-cols-2">
                 <LeadFunnel
@@ -315,6 +317,31 @@ function Kpis({ data }: { data: ManagerAnalytics }) {
         value={formatRupees(k.revenue)}
         lines={[periodChange(k.revenue, k.previousRevenue)]}
       />
+    </div>
+  );
+}
+
+/**
+ * ALL-TIME lead counts for the selected salesperson (or the whole team when none is selected). They never follow the date range or the other filters:
+ * the server counts every lead the person owns in the Leads list, and the ones still pending their first call. Each card opens that exact list.
+ */
+function AllTimeLeadCards({ people, salespersonId }: { people: ManagerAnalytics["salespeople"]; salespersonId: string }) {
+  if (people.some((p) => p.totalLeadsAllTime === undefined || p.pendingForCalling === undefined)) return null;
+  const total = people.reduce((n, p) => n + (p.totalLeadsAllTime ?? 0), 0);
+  const pending = people.reduce((n, p) => n + (p.pendingForCalling ?? 0), 0);
+  // each card opens the Abandoned Leads page over ALL days, for the selected salesperson (the pending card also filtered to leads still New / Assigned)
+  const totalHref = abandonedLeadsHref({ range: "all", salespersonId: salespersonId || undefined });
+  const pendingHref = abandonedLeadsHref({ range: "all", salespersonId: salespersonId || undefined, pending: true });
+  const name = salespersonId ? people.find((p) => p.id === salespersonId)?.name : undefined;
+  const scope = name ?? "whole team";
+  return (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+      <Link href={totalHref} className="block rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" aria-label={`All-time total leads for ${scope}: ${total}. Open the list.`}>
+        <KpiCard label="All-Time Total Leads" tone="blue" icon={Users} value={formatNumber(total)} lines={[{ text: `${scope} · abandoned leads, all dates` }]} />
+      </Link>
+      <Link href={pendingHref} className="block rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" aria-label={`All-time pending for calling for ${scope}: ${pending}. Open the list.`}>
+        <KpiCard label="All-Time Pending for Calling" tone="amber" icon={PhoneCall} value={formatNumber(pending)} lines={[{ text: `${scope}, waiting for a first call` }]} />
+      </Link>
     </div>
   );
 }

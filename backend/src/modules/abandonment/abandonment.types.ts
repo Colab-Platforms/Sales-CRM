@@ -27,6 +27,8 @@ export interface ListAbandonmentsQuery {
   salespersonId?: string;
   /** Filters on the underlying Lead's own pipeline status, same field the Leads page filters on. */
   workingStatus?: LeadWorkingStatus;
+  /** Pending for calling: the lead is still New or Assigned (a first call has not been made). Used by the dashboards' all-time cards so the list matches the card's number. */
+  pending?: "true";
   /** Item keys from GET /abandonments/items (see abandonment.items.ts). Several keys mean "any of these" (OR). */
   items?: string[];
   /** Column filters of the table: lead name / lead number, mobile / email, assigned telecaller or manager name (all "contains", case-insensitive). */

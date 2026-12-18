@@ -68,8 +68,8 @@ export function ReportAutomationView() {
   const allowed = role === "ADMIN" || role === "MANAGER";
 
   const config = useQuery({ queryKey: keys.config, queryFn: reportAutomationApi.getConfig, enabled: allowed });
-  const scheduled = useQuery({ queryKey: ["report-automation", "scheduled", config.data?.updatedAt], queryFn: reportAutomationApi.scheduled, enabled: allowed, refetchInterval: 30_000 });
-  const status = useQuery({ queryKey: keys.status, queryFn: reportAutomationApi.status, enabled: allowed, refetchInterval: 60_000 });
+  const scheduled = useQuery({ queryKey: ["report-automation", "scheduled", config.data?.updatedAt], queryFn: reportAutomationApi.scheduled, enabled: allowed, refetchInterval: 2 * 60_000 });
+  const status = useQuery({ queryKey: keys.status, queryFn: reportAutomationApi.status, enabled: allowed, refetchInterval: 5 * 60_000 });
 
   // The form is the saved settings until something is edited (a draft); saving clears the draft so the form shows what the server stored.
   const [draft, setDraft] = useState<ReportAutomationConfigInput | null>(null);

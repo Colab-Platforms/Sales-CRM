@@ -22,6 +22,7 @@ import { loadDefaultDiscount } from "../discounts/discounts.config.js";
 import { computeUpgradeAmounts, type UpgradeDiscountType } from "./orders.prepaid-upgrade.calc.js";
 import { readHistory, readOffer, type PrepaidUpgradeOffer } from "./orders.prepaid-upgrade.hooks.js";
 import { derivePaymentMode, orderReadWhere, scopedOrderWhere } from "./orders.filters.js";
+import { publicMessage } from "../../utils/publicErrors.js";
 
 // Telecaller "Prepaid Upgrade": offer a COD customer a discount to pay online instead. Domain/state flow only - the
 // payment itself is the EXISTING Cashfree payment-link infrastructure (CashfreePaymentsService), and the COD -> prepaid
@@ -316,7 +317,7 @@ class PrepaidUpgradeService {
       computeUpgradeAmounts(toCents(raw.amounts.total), preType, preValue);
       const mapped = mapOrder(raw);
       const result = await this.db.$transaction((tx) => upsertOrder(tx as never, mapped, { source: ActivitySource.USER }));
-      if (!result.orderId) throw new ApiError("This Shopify order could not be brought into the CRM.", STATUS_CODES.SERVER_ERROR);
+      if (!result.orderId) throw new ApiError(publicMessage("This Shopify order could not be brought into the CRM."), STATUS_CODES.SERVER_ERROR);
       crmId = result.orderId;
     }
     return this.createOffer(user, crmId, input);

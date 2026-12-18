@@ -19,6 +19,7 @@ import type {
   SubmitCallOutcomeBody,
 } from "./calling.types.js";
 import type { AuthUser } from "@/middlewares/auth.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 const PROVIDER = "CALLERDESK";
 
@@ -211,7 +212,7 @@ class CallingService {
     } catch (error: any) {
       await prisma.call.update({
         where: { id: call.id },
-        data: { status: CallStatus.FAILED, notes: error.message ?? "Failed to initiate call" },
+        data: { status: CallStatus.FAILED, notes: userFacingReason(error, "Failed to initiate call") },
       });
       throw error;
     }
@@ -415,7 +416,7 @@ class CallingService {
     } catch (error: any) {
       await prisma.call.update({
         where: { id: call.id },
-        data: { status: CallStatus.FAILED, notes: error.message ?? "Failed to initiate call" },
+        data: { status: CallStatus.FAILED, notes: userFacingReason(error, "Failed to initiate call") },
       });
       throw error;
     }

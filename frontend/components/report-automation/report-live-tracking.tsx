@@ -14,7 +14,7 @@ import { rangeText } from "./report-automation-schedule";
 import { messageState, partsOf, partTick, shortTime, trackingCounts, type Tick } from "./report-tracking";
 
 /** How often the page asks the server for new delivery callbacks and replies. The webhook writes them as they arrive; this only reads. */
-export const TRACKING_POLL_MS = 8_000;
+export const TRACKING_POLL_MS = 30_000;
 
 /** One tick indicator, WhatsApp-style: one grey tick = sent, two grey = delivered, two blue = read, red = failed, a clock = pending. */
 export function TickIcon({ tick, className }: { tick: Tick; className?: string }) {

@@ -39,6 +39,7 @@ model Abandonment {
   @@index([type])
   @@index([status])
   @@index([detectedAt])
+  @@index([updatedAt])
   @@index([status, priorityScore])
   @@map("abandonments")
 }

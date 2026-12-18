@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma.js";
 import { TaskStatus, TaskType } from "../../../generated/prisma/enums.js";
 import type { Role } from "../../../generated/prisma/enums.js";
 import { managerAnalyticsService } from "../manager/manager.analytics.js";
+import { UserFacingError } from "../../utils/publicErrors.js";
 
 // The daily telecaller report: ONE definition of every figure, reused from the CRM (the Manager / Admin analytics), formatted for a WhatsApp message.
 //
@@ -84,7 +85,7 @@ export const reportDateFor = (now: Date, timezone: string, reportFor: "TODAY" | 
 
 export const parseSendTime = (hhmm: string): number => {
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm);
-  if (!m) throw new Error("Invalid send time");
+  if (!m) throw new UserFacingError("Invalid send time");
   return Number(m[1]) * 60 + Number(m[2]);
 };
 
@@ -124,7 +125,7 @@ export function resolvePeriod(mode: string, dataDate: string | null | undefined,
   if (mode === "YESTERDAY") return { from: shiftDate(anchor, -1), to: shiftDate(anchor, -1) };
   if (mode === "LAST7DAYS") return { from: shiftDate(anchor, -7), to: shiftDate(anchor, -1) };
   if (mode === "DATE") {
-    if (!isValidDateString(dataDate)) throw new Error("A specific report date is selected but no valid date is saved.");
+    if (!isValidDateString(dataDate)) throw new UserFacingError("A specific report date is selected but no valid date is saved.");
     return { from: dataDate, to: dataDate };
   }
   return { from: anchor, to: anchor };
@@ -193,7 +194,7 @@ const pct = (num: number, den: number): number | null => (den > 0 ? Math.round((
  *  leads are left out - never attributed to anyone else - and the underlying data is untouched. */
 export async function buildReportData(viewer: { id: string; role: Role }, period: string | ReportPeriod, timezone: string, sources: ReportSources = liveSources, include: readonly string[] = []): Promise<DailyReportData> {
   const { from, to } = typeof period === "string" ? { from: period, to: period } : period;
-  if (!isValidDateString(from) || !isValidDateString(to) || from > to) throw new Error("Invalid report period.");
+  if (!isValidDateString(from) || !isValidDateString(to) || from > to) throw new UserFacingError("Invalid report period.");
   // The whole period is read in the report timezone: [start of `from`, end of `to`). The offset is the one in force on the last day (constant across the period, as the analytics service uses it).
   const { start } = dayBounds(from, timezone);
   const { end, offsetMinutes } = dayBounds(to, timezone);

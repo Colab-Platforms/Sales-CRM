@@ -37,7 +37,7 @@ export function orderDraftQueryOptions(leadId: string) {
   return queryOptions({
     queryKey: whatsappConversationKeys.draft(leadId),
     queryFn: () => whatsappConversationApi.getOrderDraft(leadId),
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     // Same "no conversation row yet" 404 as conversationDetailQueryOptions above (this endpoint reads
     // through the same conversation row) - never retried.
     retry: false,
@@ -49,7 +49,7 @@ export function messagingCapabilityQueryOptions(leadId: string) {
     queryKey: whatsappConversationKeys.capability(leadId),
     queryFn: () => whatsappConversationApi.getCapability(leadId),
     // A new Meta inbound flips the provider / reopens the 24-hour window while the pane is open; same cadence as the detail query.
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     // Designed to work even with no conversation row (see the backend's own comment on
     // getMessagingCapability), so a failure here is a real error (out-of-scope lead, etc.), not an
     // expected 404 - but it should still never be blindly retried against a 4xx.

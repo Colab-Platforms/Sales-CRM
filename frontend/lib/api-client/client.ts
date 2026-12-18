@@ -2,6 +2,8 @@ import axios, { type InternalAxiosRequestConfig } from "axios";
 import { useAuthStore } from "@/stores/auth-store";
 import type { CurrentUser } from "@/lib/api-client/types/auth.types";
 import { demoUrl, isDemoUser } from "@/lib/demo";
+import { apiErrorMessage, classifyApiError, describeFailure, type ApiFailureRecord } from "@/lib/api-errors";
+import { createConnectivityMonitor, probeHealth } from "@/lib/connectivity";
 
 export const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:5000/api";
 
@@ -17,6 +19,28 @@ export const AJAX_HEADERS = { "X-Requested-With": "XMLHttpRequest" } as const;
 
 const MAX_REFRESH_MARGIN_MS = 60_000;
 
+const isOnline = () => (typeof navigator === "undefined" ? true : navigator.onLine !== false);
+
+/** One health check at a time, only after a request got no usable answer (see lib/connectivity.ts). */
+export const connectivity = createConnectivityMonitor({ probe: () => probeHealth(BACKEND_URL), isOnline });
+
+// The last failures, without ids, query strings, tokens or bodies. In the browser console: crmApiDiagnostics() - what to attach to a "cannot reach the server" report.
+const MAX_DIAGNOSTICS = 50;
+const failures: ApiFailureRecord[] = [];
+export const apiDiagnostics = (): ApiFailureRecord[] => [...failures];
+if (typeof window !== "undefined") (window as unknown as { crmApiDiagnostics?: () => ApiFailureRecord[] }).crmApiDiagnostics = apiDiagnostics;
+
+function recordFailure(error: unknown): void {
+  const startedAt = (error as { config?: { _startedAt?: number } } | null)?.config?._startedAt;
+  const entry = describeFailure(error, isOnline(), startedAt);
+  if (entry.kind === "cancelled") return;
+  failures.push(entry);
+  if (failures.length > MAX_DIAGNOSTICS) failures.shift();
+  if (["network", "timeout", "offline", "gateway", "database", "server", "route"].includes(entry.kind)) console.warn("[api]", JSON.stringify(entry));
+  // only "no usable answer" is a reason to check whether the server is reachable; a 401, a 404 or an application error proves it is
+  if (entry.kind === "network" || entry.kind === "timeout" || entry.kind === "offline" || entry.kind === "gateway") void connectivity.reportFailure();
+}
+
 /** Reads the expiry (ms) and how long before it the token should be renewed, from a JWT without verifying it; the server is the one that verifies. */
 function tokenTiming(token: string): { expiry: number; margin: number } | null {
   try {
@@ -30,16 +54,18 @@ function tokenTiming(token: string): { expiry: number; margin: number } | null {
   }
 }
 
+export const REFRESH_TIMEOUT_MS = 20_000;
+
 // Access tokens are short-lived and kept in memory only. The session itself is the httpOnly refresh cookie: when the access token is
 // about to expire (or already has, e.g. after a page reload) it is swapped via /auth/refresh, which also rotates the cookie.
 // One shared promise so a burst of parallel requests triggers a single refresh.
 let refreshing: Promise<boolean> | null = null;
 
-/** Gets a new access token from the refresh cookie. true = signed in; false = no valid session (store cleared); throws on a network/server fault, leaving the session as it was. */
+/** Gets a new access token from the refresh cookie. true = signed in; false = no valid session (store cleared); throws on a network/server fault, leaving the session as it was. A POST: it is never repeated by a timer after a failure. */
 export function restoreSession(): Promise<boolean> {
   if (!refreshing) {
     refreshing = axios
-      .post<{ data: { accessToken: string; user: CurrentUser } }>(`${BACKEND_URL}/auth/refresh`, {}, { headers: AJAX_HEADERS, withCredentials: true })
+      .post<{ data: { accessToken: string; user: CurrentUser } }>(`${BACKEND_URL}/auth/refresh`, {}, { headers: AJAX_HEADERS, withCredentials: true, timeout: REFRESH_TIMEOUT_MS })
       .then((res) => {
         useAuthStore.getState().setSession(res.data.data.accessToken, res.data.data.user);
         return true;
@@ -49,6 +75,7 @@ export function restoreSession(): Promise<boolean> {
           useAuthStore.getState().logout();
           return false;
         }
+        recordFailure(error);
         throw error;
       })
       .finally(() => {
@@ -65,6 +92,7 @@ const isAuthCall = (url?: string) => Boolean(url && /^\/auth\/(login|refresh|log
 // times out while the server still completes it invites a second submission), and so are file downloads.
 const READ_TIMEOUT_MS = 90_000;
 apiClient.interceptors.request.use((config) => {
+  (config as { _startedAt?: number })._startedAt = Date.now();
   if ((config.method ?? "get").toLowerCase() === "get" && !config.timeout && config.responseType !== "blob") config.timeout = READ_TIMEOUT_MS;
   return config;
 });
@@ -110,13 +138,15 @@ apiClient.interceptors.response.use(
         config._retried = true;
         try {
           if (await restoreSession()) return apiClient(config);
-        } catch {
-          // Network/server fault while refreshing: keep the session, surface the original 401.
+        } catch (renewError) {
+          // The refresh failed for a reason that says nothing about the sign-in: keep the session, and report what the refresh itself got (no answer, a server error, the database ...).
+          Object.assign(error, { sessionRenewFailed: true, sessionRenewError: renewError });
         }
         return Promise.reject(error);
       }
       useAuthStore.getState().logout();
     }
+    recordFailure(error);
     return Promise.reject(error);
   },
 );
@@ -136,11 +166,7 @@ if (typeof window !== "undefined") {
 }
 
 export function getErrorMessage(error: unknown, fallback = "Something went wrong."): string {
-  if (axios.isAxiosError(error)) {
-    const data = error.response?.data as { message?: string } | undefined;
-    if (data?.message) return data.message;
-    if (!error.response) return "Cannot reach the server. Check your connection and that the backend is running, then try again.";
-    return `${fallback.replace(/\.$/, "")} (server error ${error.response.status}).`;
-  }
-  return fallback;
+  return apiErrorMessage(error, fallback, isOnline());
 }
+
+export { classifyApiError };

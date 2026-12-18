@@ -13,6 +13,7 @@ import { INDIAN_PROVINCE_CODES, mapAddress, provinceCodeFor, type CrmOrderForSho
 import { readEditableOrder, readVariant, ShopifyOrderEditError, swapOrderLineVariant, updateOrderShippingAddress } from "../shopify/shopify.orders.edit.js";
 import { orderActionWhere } from "./orders.filters.js";
 import { withOrderEditClaim } from "./orders.claim.js";
+import { publicMessage } from "../../utils/publicErrors.js";
 
 // CHANGING AN EXISTING ORDER: the customer asks for another flavour, or another delivery address, after ordering.
 //
@@ -228,7 +229,7 @@ export class OrderEditService {
         await this.audit(order.id, order.leadId, user, `Flavour changed on ${order.externalNumber ?? order.orderNumber}`, { itemId: item.id, variant: item.variantNameSnapshot, sku: item.skuSnapshot }, { itemId: item.id, variant: variant.name, sku: variant.sku, shopify, unitPrice: (agreedUnit / 100).toFixed(2), ...(priceKept ? { cataloguePrice: priceKept.catalogueUnitPrice, shopifyPriceAdjustment: priceKept.shopifyAdjustment } : {}) });
       } catch (error) {
         logger.error(`Flavour change: Shopify ${shopify} but the CRM write failed for order ${order.orderNumber}`, error instanceof Error ? error.message : String(error));
-        throw new ApiError("The flavour was changed in Shopify but saving it in the CRM failed. Repeat the change - it will finish the CRM side without editing Shopify again.", 500);
+        throw new ApiError(publicMessage("The flavour was changed in Shopify but saving it in the CRM failed. Repeat the change - it will finish the CRM side without editing Shopify again."), 500);
       }
     }
     if (!priceKept && variant.price !== null && toCents(variant.price.toString()) !== agreedUnit) priceKept = { catalogueUnitPrice: (toCents(variant.price.toString()) / 100).toFixed(2), agreedUnitPrice: (agreedUnit / 100).toFixed(2), shopifyAdjustment: "none" };
@@ -287,7 +288,7 @@ export class OrderEditService {
       await this.audit(order.id, order.leadId, user, `Delivery address changed on ${order.externalNumber ?? order.orderNumber}`, before, { ...next, shopify });
     } catch (error) {
       logger.error(`Address change: Shopify ${shopify} but the CRM write failed for order ${order.orderNumber}`, error instanceof Error ? error.message : String(error));
-      throw new ApiError("The address was changed in Shopify but saving it in the CRM failed. Repeat the change to bring the CRM in line.", 500);
+      throw new ApiError(publicMessage("The address was changed in Shopify but saving it in the CRM failed. Repeat the change to bring the CRM in line."), 500);
     }
     return { shopify, address: next, message: shopify === "updated" ? "Delivery address updated in the CRM and in Shopify (the billing address is unchanged)." : "Delivery address updated in the CRM (the order is not linked to Shopify)." };
   }

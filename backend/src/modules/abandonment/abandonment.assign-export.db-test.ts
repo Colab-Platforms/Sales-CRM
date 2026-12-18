@@ -235,8 +235,8 @@ describe("Lead Excel export - selected, filtered and select-all-matching", () =>
       const header = (run.sheet.getRow(1).values as string[]).slice(1);
       assert.ok(header.includes("Assigned salesperson") && header.includes("Assigned manager") && header.includes("Call attempts") && header.includes("Order value"));
       const row = run.sheet.getRow(2);
-      assert.equal(row.getCell(12).value, "Ajay");
-      assert.equal(row.getCell(13).value, w.manager.username ? `Export MANAGER ${w.tag}` : "");
+      assert.equal(row.getCell(header.indexOf("Assigned salesperson") + 1).value, "Ajay");
+      assert.equal(row.getCell(header.indexOf("Assigned manager") + 1).value, w.manager.username ? `Export MANAGER ${w.tag}` : "");
     } finally {
       await w.cleanup();
     }

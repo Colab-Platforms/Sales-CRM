@@ -250,6 +250,7 @@ export function dashboard(w: DemoWorld, v: Viewer) {
   return {
     role: "SALESPERSON",
     totalLeads: leads.length,
+    pendingForCalling: leads.filter((l) => l.workingStatus === "NEW" || l.workingStatus === "ASSIGNED").length,
     statusCounts,
     recentLeads: [...leads].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 8).map((l) => ({ id: l.id, leadNumber: l.leadNumber, firstName: l.firstName, lastName: l.lastName, workingStatus: l.workingStatus, priority: l.priority, updatedAt: iso(l.updatedAt) })),
   };

@@ -23,7 +23,18 @@ export interface IncentiveDailyRow {
   status: "MET" | "SHORT" | "ABSENT" | "TODAY" | "UPCOMING" | "NOT_JOINED";
 }
 
+export interface IncentiveOrderRow {
+  number: string;
+  date: string;
+  customer: string | null;
+  total: number;
+  mode: "COD" | "PREPAID" | null;
+  status: string;
+}
+
 export interface IncentiveResult {
+  /** The orders behind the order-based conditions (a single salesperson's month only). */
+  orderRows?: IncentiveOrderRow[];
   month: string;
   isCurrentMonth: boolean;
   revenue: number;
@@ -37,6 +48,7 @@ export interface IncentiveResult {
   status: IncentiveStatus;
   statusReason: string;
   daily: IncentiveDailyRow[];
+  targets?: { netLoginMinutes: number; dailyCalls: number };
   totals: { presentDays: number; loginDays: number; callDays: number; calls: number; orders: number; netLoginMinutes: number };
 }
 

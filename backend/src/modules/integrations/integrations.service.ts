@@ -14,6 +14,7 @@ import type {
   ListSourcesQuery,
   ToggleSourceStatusBody,
 } from "./integrations.types.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 const leadService = new LeadService();
 
@@ -197,7 +198,7 @@ class IntegrationsService {
     } catch (error: any) {
       await prisma.webhookEvent.update({
         where: { id: webhookEvent.id },
-        data: { status: WebhookStatus.FAILED, errorMessage: error.message ?? "Unknown error", processedAt: new Date() },
+        data: { status: WebhookStatus.FAILED, errorMessage: userFacingReason(error, "Unknown error"), processedAt: new Date() },
       });
       await prisma.source.update({
         where: { id: source.id },

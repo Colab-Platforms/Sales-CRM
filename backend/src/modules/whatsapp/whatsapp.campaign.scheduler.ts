@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 // E7.7 Campaign & Bulk Messaging - batch sending. Campaign sending must never run as one huge
 // synchronous HTTP request, so launchCampaign() (whatsapp.campaign.service.ts) only creates
 // recipient rows; this module is the background worker that actually sends, ticking on the same
@@ -10,6 +11,7 @@ import { logger } from "@/utils/logger.js";
 import { ActivitySource, ActivityType } from "../../../generated/prisma/enums.js";
 import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
 import type { WhatsAppProvider } from "./whatsapp.provider.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // "50 recipients per batch" per the E7.7 spec's own example. CONCURRENCY caps how many of those 50
 // are ever in flight to the provider at once - controlled concurrency, not thousands of
@@ -63,7 +65,7 @@ async function processRecipient(db: DbClient, messaging: WhatsAppMessagingServic
       await db.whatsAppCampaignRecipient.update({ where: { id: recipient.id }, data: { status: "SKIPPED", failureReason: error.message } });
       return "skipped";
     }
-    const message = error instanceof Error ? error.message : "Unknown error";
+    const message = userFacingReason(error, "Unknown error");
     logger.error("Campaign recipient processing failed unexpectedly", error);
     await db.whatsAppCampaignRecipient.update({ where: { id: recipient.id }, data: { status: "FAILED", failureReason: message } });
     return "failed";
@@ -163,7 +165,7 @@ export function startCampaignScheduler(intervalMs = DEFAULT_INTERVAL_MS): Schedu
     }
   };
 
-  const timer = setInterval(() => void tick(), intervalMs);
+  const timer = jobInterval(() => void tick(), intervalMs);
   timer.unref();
   return { tick, stop: () => clearInterval(timer) };
 }

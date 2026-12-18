@@ -11,7 +11,7 @@ import { logger } from "@/utils/logger.js";
 import type { Prisma } from "../../../generated/prisma/client.js";
 import { computePaymentBreakdown, derivePaymentMode, fullName, scopedOrderWhere } from "../orders/orders.filters.js";
 import { fromCents, toCents } from "../shopify/shopify.money.js";
-import { advisoryLock, asRecord, ProviderHttpError, safeMessage, toTenDigitMobile, type Db, type TxRunner } from "../integrations/integrations.common.js";
+import { advisoryLock, asRecord, logReason, ProviderHttpError, toTenDigitMobile, userReason, type Db, type TxRunner } from "../integrations/integrations.common.js";
 import { applyShipmentUpdate, shipmentOrderLockKey, SHIPMENT_REFERENCE_TYPE } from "./shiprocket.apply.js";
 import { ShiprocketClient, type CancelReply, type CourierOption, type CreateOrderRequest, type CreatedOrder, type ShiprocketOrderLookup } from "./shiprocket.client.js";
 import { channelIdsFor, describeRemoteTwins, findLiveRemoteOrders } from "./shiprocket.duplicates.js";
@@ -169,11 +169,14 @@ const toResult = (s: ShipmentRow): ShipmentResult => ({
 
 /** A provider failure as the CRM reports it: a problem with what was sent is a 400 the user can act on; anything else is a bad gateway. */
 export function providerFailure(error: unknown, action: string): ApiError {
+  // the ApiError returned here replaces the original, so its cause is recorded now
+  logger.warn(`Shiprocket call failed (${action}): ${logReason(error)}`);
   if (error instanceof ProviderHttpError) {
+    const why = userReason(error, "Shiprocket did not give a usable reason.");
     if (error.status !== null && error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 429) {
-      return new ApiError(`Shiprocket could not ${action}: ${error.message}`, STATUS_CODES.BAD_REQUEST);
+      return new ApiError(`Shiprocket could not ${action}: ${why}`, STATUS_CODES.BAD_REQUEST);
     }
-    return new ApiError(error.retryable ? `Shiprocket could not be reached to ${action}. Try again in a moment.` : `Shiprocket could not ${action}: ${error.message}`, BAD_GATEWAY);
+    return new ApiError(error.retryable ? `Shiprocket could not be reached to ${action}. Try again in a moment.` : `Shiprocket could not ${action}: ${why}`, BAD_GATEWAY);
   }
   return new ApiError(`Shiprocket returned an unexpected answer while trying to ${action}.`, BAD_GATEWAY);
 }
@@ -292,8 +295,8 @@ class ShiprocketShipmentsService {
     try {
       return await this.cancelForOrderUnsafe(orderId, actor ?? null);
     } catch (error) {
-      const reason = safeMessage(error instanceof Error ? error.message : String(error));
-      logger.warn(`Shiprocket cancellation errored for order ${orderId}: ${reason}`);
+      logger.warn(`Shiprocket cancellation errored for order ${orderId}: ${logReason(error)}`);
+      const reason = userReason(error, "The Shiprocket cancellation could not be completed because of an internal error. Try again; if it keeps failing, tell your administrator.");
       return { status: "FAILED", reason, record: null };
     }
   }
@@ -349,7 +352,8 @@ class ShiprocketShipmentsService {
       const config = this.config();
       api = this.deps.cancelClient ? this.deps.cancelClient(config) : new ShiprocketClient(config);
     } catch (error) {
-      const reason = safeMessage(error instanceof Error ? error.message : String(error));
+      logger.warn(`Shiprocket cancellation could not start for order ${orderId}: ${logReason(error)}`);
+      const reason = userReason(error, "Shiprocket could not be contacted because of an internal error.");
       if (claim.kind === "send") await this.runner.$transaction((tx) => mergeShiprocketCancellation(tx, orderId, { status: "FAILED", error: reason }));
       return done(claim.kind === "send" ? "FAILED" : "REQUESTED", reason);
     }
@@ -374,7 +378,8 @@ class ShiprocketShipmentsService {
     }
 
     const fail = async (step: string, error: unknown): Promise<ShiprocketCancelOutcome> => {
-      const detail = error instanceof ProviderHttpError ? error.message : error instanceof Error ? safeMessage(error.message) : "Unexpected answer";
+      logger.warn(`Shiprocket cancellation step failed for order ${orderId} (${step}): ${logReason(error)}`);
+      const detail = userReason(error, "Unexpected answer");
       const reason = `${step}: ${detail}`.slice(0, 500);
       await this.runner.$transaction((tx) => mergeShiprocketCancellation(tx, orderId, { status: "FAILED", error: reason }));
       return done("FAILED", reason);
@@ -586,7 +591,7 @@ class ShiprocketShipmentsService {
       twins = await findLiveRemoteOrders((id) => api.findOrdersByChannelId!(id), channelIdsFor({ orderNumber: prepared.orderNumber, externalNumber: prepared.externalNumber }, [prepared.request.order_id]));
     } catch (error) {
       if (!prepared.hadEarlierAttempt) {
-        logger.warn(`Shiprocket duplicate check could not run for order ${prepared.orderNumber}: ${safeMessage(error instanceof Error ? error.message : String(error))}`);
+        logger.warn(`Shiprocket duplicate check could not run for order ${prepared.orderNumber}: ${logReason(error)}`);
         return;
       }
       await this.closeReservation(prepared.shipmentId, { error: "Could not check Shiprocket for an existing order", creationUnconfirmed: true });
@@ -610,7 +615,7 @@ class ShiprocketShipmentsService {
         where: { id: shipmentId },
         data: {
           status: ShipmentStatus.CANCELLED,
-          metadata: { shiprocket: { creationFailed: true, creationUnconfirmed: !definite, error: error instanceof ProviderHttpError ? error.message : "Unexpected answer" } },
+          metadata: { shiprocket: { creationFailed: true, creationUnconfirmed: !definite, error: userReason(error, "Unexpected answer") } },
         },
       }),
     );

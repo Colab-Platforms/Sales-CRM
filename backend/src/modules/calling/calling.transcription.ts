@@ -1,6 +1,6 @@
 import type { Job } from "pg-boss";
 import { prisma } from "@/lib/prisma.js";
-import { getQueue } from "@/lib/queue.js";
+import { getQueue, wakeWorkers, wakeWorkersPeriodically, WORKER_POLL_SECONDS } from "@/lib/queue.js";
 import { logger } from "@/utils/logger.js";
 import { transcriptEventName, transcriptEvents } from "./calling.events.js";
 
@@ -35,6 +35,7 @@ export async function enqueueTranscription(callId: string): Promise<void> {
     await ensureQueue();
     const boss = await getQueue();
     await boss.send(QUEUE_NAME, { callId } satisfies TranscribeCallJob);
+    await wakeWorkers(QUEUE_NAME);
   } catch (error) {
     // Never let a queueing failure break the webhook it's called from - the recording is already
     // saved; a transcript is a nice-to-have that can be retried by re-running this later if needed.
@@ -152,10 +153,11 @@ async function processJob(job: Job<TranscribeCallJob>): Promise<void> {
 export async function startCallTranscriptionWorker(): Promise<void> {
   await ensureQueue();
   const boss = await getQueue();
-  await boss.work<TranscribeCallJob>(QUEUE_NAME, async (jobs) => {
+  await boss.work<TranscribeCallJob>(QUEUE_NAME, { pollingIntervalSeconds: WORKER_POLL_SECONDS }, async (jobs) => {
     for (const job of jobs) {
       await processJob(job);
     }
   });
+  wakeWorkersPeriodically(QUEUE_NAME);
   logger.info("[transcription] worker registered");
 }

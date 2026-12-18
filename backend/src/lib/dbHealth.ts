@@ -1,4 +1,5 @@
 import { classifyDatabaseError } from "@/utils/databaseErrors.js";
+import { markDatabaseError } from "@/utils/errorOrigin.js";
 
 // Readiness probe for GET /api/health/db. /api/health stays a plain liveness check on purpose: a monitor that pinged the database every few minutes would keep a scale-to-zero Neon
 // compute awake around the clock and burn the compute-hours quota. This one is for a person (or a deploy check) to confirm the database is reachable - and, on a suspended Neon
@@ -21,12 +22,12 @@ export async function checkDatabase(db: { $queryRaw: (q: TemplateStringsArray) =
     await Promise.race([
       db.$queryRaw`SELECT 1`,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(Object.assign(new Error("ETIMEDOUT: timed out waiting for the database"), { code: "ETIMEDOUT" })), timeoutMs);
+        timer = setTimeout(() => reject(markDatabaseError(Object.assign(new Error("ETIMEDOUT: timed out waiting for the database"), { code: "ETIMEDOUT" }))), timeoutMs);
       }),
     ]);
     return { ok: true, ms: Date.now() - started };
   } catch (error) {
-    return { ok: false, ms: Date.now() - started, reason: classifyDatabaseError(error)?.kind ?? "unavailable" };
+    return { ok: false, ms: Date.now() - started, reason: classifyDatabaseError(markDatabaseError(error))?.kind ?? "unavailable" };
   } finally {
     if (timer) clearTimeout(timer);
   }

@@ -12,13 +12,16 @@ import { OrderStatus, PaymentStatus, ShipmentStatus } from "../../../generated/p
 import type { AuthUser } from "@/middlewares/auth.js";
 import { logger } from "@/utils/logger.js";
 import { ApiError } from "@/utils/apiError.js";
-import { asRecord, safeMessage, type Db } from "../integrations/integrations.common.js";
+import { asRecord, logReason, userReason, type Db } from "../integrations/integrations.common.js";
 import { prisma } from "@/lib/prisma.js";
 import { isShiprocketEnabled } from "./shiprocket.config.js";
 import ShiprocketShipmentsService from "./shiprocket.shipments.service.js";
 import { describeMissing, parcelFromItems } from "./shiprocket.parcel.js";
 import { mergeShiprocketSync, readShiprocketSync, type ShiprocketSyncRecord } from "./shiprocket.sync-record.js";
 import { decideChannelRef } from "./shiprocket.channel-ref.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
+
+const SUBMIT_FAILED = "Shiprocket submission failed because of an internal error. Try again; if it keeps failing, tell your administrator.";
 
 type Env = Record<string, string | undefined>;
 export type ShiprocketSyncTrigger = "ORDER_CREATED" | "PAYMENT_VERIFIED" | "SHOPIFY_LINKED" | "RETRY";
@@ -101,19 +104,21 @@ export async function syncOrderToShiprocket(deps: ShiprocketAutoSyncDeps, orderI
       await deps.service.createShipment(actor, orderId, parcel.input, { system: true });
       return { status: "SYNCED" };
     } catch (error) {
+      logger.warn(`Shiprocket submission failed for order ${orderId}: ${logReason(error)}`);
+      // only a message written for users is returned or saved on the order
+      const why = userFacingReason(error, SUBMIT_FAILED);
       if (error instanceof ApiError && error.statusCode === 409) {
         // "already has an active shipment" (a concurrent call won) or "previous attempt got no reply": nothing new was created. The first means it is submitted; the second needs a person to check Shiprocket.
         const now2 = await deps.db.order.findUnique({ where: { id: orderId }, select: { shipments: { where: { externalSource: "SHIPROCKET" }, select: { status: true } } } });
-        if (now2?.shipments.some((s) => !DEAD.has(s.status))) return { status: "PENDING", reason: error.message };
-        return fail("FAILED", error.message);
+        if (now2?.shipments.some((s) => !DEAD.has(s.status))) return { status: "PENDING", reason: why };
+        return fail("FAILED", why);
       }
-      if (error instanceof ApiError && error.statusCode === 503) return fail("NOT_CONFIGURED", error.message);
-      return fail("FAILED", error instanceof Error ? error.message : "Shiprocket submission failed");
+      if (error instanceof ApiError && error.statusCode === 503) return fail("NOT_CONFIGURED", why);
+      return fail("FAILED", why);
     }
   } catch (error) {
-    const reason = safeMessage(error instanceof Error ? error.message : String(error));
-    logger.warn(`Shiprocket auto-sync errored for order ${orderId}: ${reason}`);
-    return { status: "FAILED", reason };
+    logger.warn(`Shiprocket auto-sync errored for order ${orderId}: ${logReason(error)}`);
+    return { status: "FAILED", reason: userReason(error, SUBMIT_FAILED) };
   }
 }
 
@@ -127,6 +132,7 @@ export async function submitPaidOrderToShiprocket(orderId: string): Promise<Ship
     if (!order?.createdBy) return { status: "NOT_APPLICABLE", reason: "The order has no creator" };
     return await syncOrderToShiprocket({ db: prisma as never, service: new ShiprocketShipmentsService() }, orderId, order.createdBy, "PAYMENT_VERIFIED");
   } catch (error) {
-    return { status: "FAILED", reason: safeMessage(error instanceof Error ? error.message : String(error)) };
+    logger.warn(`Shiprocket submission after payment failed for order ${orderId}: ${logReason(error)}`);
+    return { status: "FAILED", reason: userReason(error, SUBMIT_FAILED) };
   }
 }

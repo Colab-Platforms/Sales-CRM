@@ -1,5 +1,6 @@
 import axios from "axios";
 import { apiClient } from "../client";
+import { apiErrorMessage } from "../../api-errors";
 import type { ApiEnvelope } from "../types/common.types";
 
 // Call recordings of abandoned leads. ADMIN / MANAGER only - the server enforces it (403 for anyone else); the UI merely does not offer the controls.
@@ -64,8 +65,7 @@ export function describeRequestError(error: unknown, fallback: string): string {
   if (axios.isAxiosError(error)) {
     const message = (error.response?.data as { message?: string } | undefined)?.message;
     if (message) return message;
-    if (!error.response) return `${fallback} The server could not be reached - check your connection and try again.`;
-    return `${fallback} (server error ${error.response.status}).`;
+    return `${fallback} ${apiErrorMessage(error, fallback)}`;
   }
   return error instanceof Error ? error.message : fallback;
 }

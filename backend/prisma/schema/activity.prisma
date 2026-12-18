@@ -51,5 +51,6 @@ model Activity {
   @@index([type])
   @@index([source])
   @@index([createdAt])
+  @@index([referenceType, referenceId])
   @@map("activities")
 }

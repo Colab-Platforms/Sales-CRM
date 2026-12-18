@@ -25,6 +25,7 @@ import WhatsAppFreeTextService from "./whatsapp.freetext.service.js";
 import type { PaymentQrResult } from "./whatsapp.payment-qr.js";
 import WhatsAppMessagingService, { ORDER_CONFIRMATION_TEMPLATE_NAME } from "./whatsapp.messaging.service.js";
 import { type UpgradeDiscount, buildOrderConfirmationMessage, buildPaymentLinkMessage, type MessageItem } from "./whatsapp.order-message.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // The variables the payment-link message is built around. A provider template that carries more of them reads closer to
 // the free-text message; the only REQUIRED one is payment_link (a template without it would not deliver the link).
@@ -150,7 +151,7 @@ async function sendViaFreeTextOrTemplate(
   } catch (error) {
     // Never thrown further: the OMS/payment operation this is attached to has already succeeded and
     // must stay that way regardless of what happens here.
-    return { sent: false, via: null, provider: null, reason: error instanceof Error ? error.message : "WhatsApp notification failed" };
+    return { sent: false, via: null, provider: null, reason: userFacingReason(error, "WhatsApp notification failed") };
   }
 }
 
@@ -219,6 +220,6 @@ export async function notifyPaymentSuccess(
     if (result.status === "FAILED") return { sent: false, via: "TEMPLATE", provider, reason: result.errorMessage ?? `${provider} rejected the message` };
     return { sent: true, via: "TEMPLATE", provider };
   } catch (error) {
-    return { sent: false, via: null, provider: null, reason: error instanceof Error ? error.message : "WhatsApp notification failed" };
+    return { sent: false, via: null, provider: null, reason: userFacingReason(error, "WhatsApp notification failed") };
   }
 }

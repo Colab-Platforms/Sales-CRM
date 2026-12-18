@@ -12,6 +12,7 @@ import type { Db, TxRunner } from "../integrations/integrations.common.js";
 import { loadCashfreeConfig } from "../cashfree/cashfree.config.js";
 import type { CashfreeRefund } from "../cashfree/cashfree.client.js";
 import type { ShopifyClient } from "../shopify/shopify.client.js";
+import { ShopifyApiError } from "../shopify/shopify.client.js";
 import OrdersService from "../orders/orders.service.js";
 import RefundsService, { loadOrderRefundInfo, type CancelOrderFn } from "./refunds.service.js";
 import RefundExecutionService, { type RefundApi } from "./refunds.execution.js";
@@ -51,7 +52,7 @@ async function order(tx: Db, a: Actors, opts: { status?: OrderStatus; payment?: 
   return { orderId: o.id, paymentId: p.id };
 }
 
-const fakeShopify = (fail?: string): ShopifyClient => ({ query: async (doc: string) => { if (fail) throw new Error(fail); return doc.includes("orderCancel") ? { orderCancel: { job: { id: "1", done: true }, orderCancelUserErrors: [] } } : {}; } }) as unknown as ShopifyClient;
+const fakeShopify = (fail?: string): ShopifyClient => ({ query: async (doc: string) => { if (fail) throw new ShopifyApiError(fail); return doc.includes("orderCancel") ? { orderCancel: { job: { id: "1", done: true }, orderCancelUserErrors: [] } } : {}; } }) as unknown as ShopifyClient;
 const noCashfree = { createPaymentLink: async () => { throw new Error("not used"); }, cancelPaymentLink: async () => { throw new Error("not used"); } } as never;
 const noNotify = { confirmation: async () => ({ sent: false, via: null, provider: null }), paymentLink: async () => ({ sent: false, via: null, provider: null }) } as never;
 const ordersFor = (tx: Db, shopifyFail?: string) => new OrdersService(tx as unknown as DbClient, () => fakeShopify(shopifyFail), () => noCashfree, noNotify);

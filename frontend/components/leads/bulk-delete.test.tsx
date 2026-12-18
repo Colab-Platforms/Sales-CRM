@@ -134,7 +134,7 @@ describe("error messages are meaningful", () => {
     const withMessage = new AxiosError("x", "ERR_BAD_REQUEST", undefined, undefined, { status: 409, data: { message: "A coupon with this code already exists" } } as never);
     assert.equal(getErrorMessage(withMessage), "A coupon with this code already exists");
     const noResponse = new AxiosError("Network Error", "ERR_NETWORK");
-    assert.match(getErrorMessage(noResponse), /Cannot reach the server/);
+    assert.match(getErrorMessage(noResponse), /No response from the server/);
     const bare500 = new AxiosError("x", "ERR_BAD_RESPONSE", undefined, undefined, { status: 500, data: "<html>" } as never);
     assert.match(getErrorMessage(bare500), /server error 500/);
     assert.equal(getErrorMessage(new Error("boom")), "Something went wrong.");

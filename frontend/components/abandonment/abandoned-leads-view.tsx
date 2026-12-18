@@ -89,6 +89,8 @@ export function AbandonedLeadsView() {
   const isTelecaller = user?.role === "SALESPERSON";
   const salespersonId = isTelecaller ? undefined : urlFilters.salespersonId;
   const assignment = isTelecaller ? undefined : urlFilters.assignment;
+  // "Pending for calling" (status New or Assigned): the dashboards' all-time card links here; it narrows only what the viewer may already see.
+  const pending = urlFilters.pending;
   const [filters, setFiltersState] = useState<AbandonmentFilterState>(() => parseFilters(searchParams.get("f")));
   // Daily bucket / RINGING pool views are about when a lead was ASSIGNED, not when the cart was abandoned, so they ignore the Today / Yesterday tabs.
   const [bucketOnly, setBucketOnly] = useState(false);
@@ -161,7 +163,7 @@ export function AbandonedLeadsView() {
   );
   // Removes a drill-down filter chip (telecaller / unassigned) from the URL; back to page 1.
   const removeUrlFilter = useCallback(
-    (name: "salespersonId" | "assignment") =>
+    (name: "salespersonId" | "assignment" | "pending") =>
       updateUrl((query) => {
         query.delete(name);
         query.delete("page");
@@ -172,7 +174,7 @@ export function AbandonedLeadsView() {
   // A custom Detected range from the column filter replaces the Today / Yesterday / All tabs (see toApiFilters).
   const customDates = Boolean(filters.detectedFrom || filters.detectedTo);
   const effectiveRange: AbandonmentDateRange = customDates ? "all" : apiRange;
-  const params = useMemo<ListAbandonmentsParams>(() => ({ page, pageSize, ...toApiFilters(filters, apiRange), ...(bucketOnly ? { bucket: "TODAY" as const } : {}), ...(salespersonId ? { salespersonId } : {}), ...(assignment ? { assignment } : {}) }), [page, pageSize, filters, apiRange, bucketOnly, salespersonId, assignment]);
+  const params = useMemo<ListAbandonmentsParams>(() => ({ page, pageSize, ...toApiFilters(filters, apiRange), ...(bucketOnly ? { bucket: "TODAY" as const } : {}), ...(salespersonId ? { salespersonId } : {}), ...(assignment ? { assignment } : {}), ...(pending ? { pending: "true" as const } : {}) }), [page, pageSize, filters, apiRange, bucketOnly, salespersonId, assignment, pending]);
   // The list's own search / column filters, offered to the Excel export (the date range comes from the export panel itself).
   const exportFilters = useMemo<ExportFilters>(
     () => ({ search: filters.search, workingStatus: filters.workingStatus, lead: filters.lead, contact: filters.contact, assignee: filters.assignee, lastAction: filters.lastAction, valueMin: filters.valueMin, valueMax: filters.valueMax, items: filters.items && filters.items.length > 0 ? encodeItemKeys(filters.items) : undefined }),
@@ -203,14 +205,14 @@ export function AbandonedLeadsView() {
 
   if (!user) return null;
 
-  const hasActiveFilters = Boolean(hasAnyFilter(filters) || salespersonId || assignment || bucketOnly);
+  const hasActiveFilters = Boolean(hasAnyFilter(filters) || salespersonId || assignment || pending || bucketOnly);
   const isAdmin = user.role === "ADMIN";
   const isManager = user.role === "MANAGER";
   const isHr = user.role === "HR";
   // Who works the queue as a team lead: pick leads, assign them to telecallers. (HR distributes but does not work leads.)
   const isStaff = isAdmin || isManager || isHr;
   const canHearRecordings = isAdmin || isManager;
-  const hasUrlFilters = Boolean(salespersonId || assignment);
+  const hasUrlFilters = Boolean(salespersonId || assignment || pending);
 
   function clearSelection() {
     setSelectedIds(new Set());
@@ -240,7 +242,7 @@ export function AbandonedLeadsView() {
     setSelectingAll(true);
     setSelectAllError(null);
     try {
-      const result = await abandonmentApi.listMatchingIds({ ...toApiFilters(filters, apiRange), ...(bucketOnly ? { bucket: "TODAY" as const } : {}), ...(salespersonId ? { salespersonId } : {}), ...(assignment ? { assignment } : {}) });
+      const result = await abandonmentApi.listMatchingIds({ ...toApiFilters(filters, apiRange), ...(bucketOnly ? { bucket: "TODAY" as const } : {}), ...(salespersonId ? { salespersonId } : {}), ...(assignment ? { assignment } : {}), ...(pending ? { pending: "true" as const } : {}) });
       for (const l of result.labels) leadLabels.current.set(l.id, { name: l.name, leadNumber: l.leadNumber });
       setSelectedIds(new Set(result.ids));
       if (result.capped) setSelectAllError(`Only the first ${result.ids.length} of ${result.total} matches were selected. Narrow the filters to assign the rest.`);
@@ -352,7 +354,7 @@ export function AbandonedLeadsView() {
 
       <AbandonmentDateRangeFilter value={range} onChange={(next) => { setAllDays(false); setBucketOnly(false); selectRange(next); }} total={error ? undefined : data?.pagination.totalItems} />
 
-      {hasUrlFilters ? <DrillDownChips salespersonId={salespersonId} assignment={assignment} onRemove={(name) => { clearSelectionForFilterChange(); removeUrlFilter(name); }} /> : null}
+      {hasUrlFilters ? <DrillDownChips salespersonId={salespersonId} assignment={assignment} pending={pending} onRemove={(name) => { clearSelectionForFilterChange(); removeUrlFilter(name); }} /> : null}
 
       <AbandonmentFilters
         value={filters}
@@ -437,7 +439,7 @@ export function AbandonedLeadsView() {
                   </div>
                 ) : null}
                 {hasActiveFilters ? (
-                  <Button type="button" size="sm" variant="outline" onClick={() => { setFilters({}); setBucketOnly(false); setAllDays(false); clearSelectionForFilterChange(); if (salespersonId) removeUrlFilter("salespersonId"); if (assignment) removeUrlFilter("assignment"); }}>
+                  <Button type="button" size="sm" variant="outline" onClick={() => { setFilters({}); setBucketOnly(false); setAllDays(false); clearSelectionForFilterChange(); if (salespersonId) removeUrlFilter("salespersonId"); if (assignment) removeUrlFilter("assignment"); if (pending) removeUrlFilter("pending"); }}>
                     Clear filters
                   </Button>
                 ) : null}
@@ -533,7 +535,7 @@ export function AbandonedLeadsView() {
 }
 
 /** Shows (and lets the viewer remove) the filters a dashboard drill-down applied. */
-function DrillDownChips({ salespersonId, assignment, onRemove }: { salespersonId?: string; assignment?: string; onRemove: (name: "salespersonId" | "assignment") => void }) {
+function DrillDownChips({ salespersonId, assignment, pending, onRemove }: { salespersonId?: string; assignment?: string; pending?: boolean; onRemove: (name: "salespersonId" | "assignment" | "pending") => void }) {
   const telecallers = useQuery(assignableTelecallersQueryOptions());
   const name = salespersonId ? (telecallers.data?.find((t) => t.id === salespersonId)?.name ?? "selected telecaller") : null;
   const chip = (label: string, testId: string, remove: () => void) => (
@@ -547,6 +549,7 @@ function DrillDownChips({ salespersonId, assignment, onRemove }: { salespersonId
       <span className="text-xs text-muted-foreground">Showing:</span>
       {salespersonId ? chip(`Telecaller: ${name}`, "chip-telecaller", () => onRemove("salespersonId")) : null}
       {assignment ? chip("Unassigned — waiting for a telecaller", "chip-unassigned", () => onRemove("assignment")) : null}
+      {pending ? chip("Pending for calling", "chip-pending", () => onRemove("pending")) : null}
     </div>
   );
 }

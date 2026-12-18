@@ -32,6 +32,8 @@ export interface ListAbandonmentsParams {
   managerId?: string;
   salespersonId?: string;
   workingStatus?: LeadWorkingStatus;
+  /** Still New or Assigned (no first call yet). */
+  pending?: "true";
   bucket?: "TODAY";
   /** Item keys from GET /abandonments/items; any of them (OR). */
   items?: string[];

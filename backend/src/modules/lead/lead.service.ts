@@ -48,6 +48,7 @@ import type {
   AssignPlanGroupBody,
   BulkUpdateStatusBody,
 } from "./lead.types.js";
+import { publicMessage } from "../../utils/publicErrors.js";
 
 type TxClient = Prisma.TransactionClient;
 
@@ -107,6 +108,9 @@ const leadListInclude = {
 
 export { aiAgentTag };
 
+// The list screen loads a lead's call history only when a row is opened (GET calls), so a page of leads does not carry it.
+const { calls: _callHistory, ...leadPageInclude } = leadListInclude;
+
 const MAX_FILTER_ASSIGN = 100_000;
 const BULK_DELETE_CHUNK = 500;
 const ASSIGN_CHUNK = 2500;
@@ -144,7 +148,8 @@ class LeadService {
     const [data, total] = await Promise.all([
       prisma.lead.findMany({
         where,
-        include: leadListInclude,
+        include: leadPageInclude,
+        omit: { importData: true }, // the raw row of the uploaded file: large, and no screen shows it
         // id breaks ties: rows created in one batch (an import chunk) share a created_at, and without a unique tie-break pages overlap or skip rows
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         skip,
@@ -154,7 +159,7 @@ class LeadService {
     ]);
 
     return {
-      data: data.map((lead) => this.presentForRole(lead, user.role)),
+      data: data.map((lead) => this.presentForRole({ ...lead, calls: [] as never[] }, user.role)),
       pagination: {
         page: query.page,
         limit: query.limit,
@@ -189,7 +194,12 @@ class LeadService {
         assignedCount += r.assignedCount;
         unchangedCount += r.unchangedCount ?? 0;
       } catch (error: any) {
-        throw new ApiError(`${error.message}${assignedCount ? ` (${assignedCount.toLocaleString("en-IN")} of ${ids.length.toLocaleString("en-IN")} leads were already assigned)` : ""}`, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
+        const done = assignedCount ? ` (${assignedCount.toLocaleString("en-IN")} of ${ids.length.toLocaleString("en-IN")} leads were already assigned)` : "";
+        // Only the application's own refusal keeps its text. Anything else is passed on unchanged (so a database failure is still recognised) unless some leads were already assigned.
+        if (error instanceof ApiError) throw new ApiError(`${error.message}${done}`, error.statusCode);
+        if (!done) throw error;
+        logger.error(`Bulk assignment stopped: ${error instanceof Error ? error.message.slice(0, 300) : "unknown"}`);
+        throw new ApiError(publicMessage(`The assignment stopped because of an internal error${done}.`), STATUS_CODES.SERVER_ERROR);
       }
     }
     return { assignedCount, unchangedCount, matchedCount: ids.length };
@@ -383,7 +393,7 @@ class LeadService {
         throw error;
       }
     }
-    throw new ApiError("Failed to generate a unique lead number", STATUS_CODES.SERVER_ERROR);
+    throw new ApiError(publicMessage("Failed to generate a unique lead number"), STATUS_CODES.SERVER_ERROR);
   }
 
   async updateLead(user: AuthUser, id: string, data: UpdateLeadBody) {

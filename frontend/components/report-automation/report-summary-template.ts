@@ -7,6 +7,7 @@ export const STATE_LABEL: Record<SummaryTemplateState, string> = {
   NOT_APPROVED: "Waiting for Meta approval",
   NOT_ADDED: "Not added yet",
   VARIABLES_MISMATCH: "Variables don't match",
+  ADMIN_ONLY: "Admin only",
 };
 
 /** Badge colours: green = usable, amber = waiting, red = needs a fix in Meta. */
@@ -15,6 +16,7 @@ export const STATE_TONE: Record<SummaryTemplateState, string> = {
   NOT_APPROVED: "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300",
   NOT_ADDED: "bg-gray-200 text-gray-700 dark:bg-gray-500/25 dark:text-gray-300",
   VARIABLES_MISMATCH: "bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-300",
+  ADMIN_ONLY: "bg-gray-200 text-gray-700 dark:bg-gray-500/25 dark:text-gray-300",
 };
 
 /** Rejected / disabled templates need a fix in Meta, not just waiting: show them as a problem. */

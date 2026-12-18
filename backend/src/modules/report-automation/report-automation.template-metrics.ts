@@ -1,4 +1,5 @@
 import type { Role } from "../../../generated/prisma/enums.js";
+import { MAX_PARAMETER_NAME_LENGTH, overlongParameterNames } from "../whatsapp/whatsapp.template.variables.js";
 
 // The numbers of the INITIAL notification template ("AyushWellness CRM - {{report_date}}": website orders and abandoned checkouts). They come from the SAME services as the Orders Dashboard cards
 // (LiveWebsiteDashboardService for Website Orders, AbandonedDashboardService for Abandoned Checkouts), for the report's own date range, so the message and the dashboard cannot disagree. Nothing is
@@ -108,11 +109,11 @@ export function buildStructuredValues(reportDate: string, m: TemplateMetrics): S
 }
 
 /** Meta rejects a named body parameter longer than this (HTTP 400, code 100: "parameter_name must be at most 20 characters long"). */
-export const MAX_PARAMETER_NAME_LENGTH = 20;
+// Meta's parameter-name limit now lives with the shared template helpers (every Meta send uses it); re-exported here so the report's imports are unchanged.
+export { MAX_PARAMETER_NAME_LENGTH, overlongParameterNames };
+
 
 /** The names that exceed Meta's limit, with their length. Checked BEFORE a send, so the failure is a clear message and not a provider error. */
-export const overlongParameterNames = (names: readonly string[]): { name: string; length: number }[] =>
-  names.filter((n) => n.length > MAX_PARAMETER_NAME_LENGTH).map((n) => ({ name: n, length: n.length }));
 
 /**
  * The variable names an approved template may use for each of the ten figures. The canonical names are the ones above (all within Meta's 20 characters). Older names are still RECOGNISED so a template

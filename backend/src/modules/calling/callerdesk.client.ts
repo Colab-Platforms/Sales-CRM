@@ -1,6 +1,7 @@
 import { ApiError } from "@/utils/apiError.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
 import { logger } from "@/utils/logger.js";
+import { publicMessage } from "../../utils/publicErrors.js";
 
 // CallerDesk click_to_call_v2 — confirmed from account dashboard sample code.
 // GET https://app.callerdesk.io/api/click_to_call_v2
@@ -29,7 +30,7 @@ interface TriggerClickToCallResult {
 
 export async function triggerClickToCall(input: TriggerClickToCallInput): Promise<TriggerClickToCallResult> {
   if (!CALLERDESK_AUTH_CODE) {
-    throw new ApiError("CallerDesk is not configured", STATUS_CODES.SERVER_ERROR);
+    throw new ApiError(publicMessage("CallerDesk is not configured"), STATUS_CODES.SERVER_ERROR);
   }
 
   const url = new URL("/api/click_to_call_v2", CALLERDESK_BASE_URL);
@@ -53,7 +54,7 @@ export async function triggerClickToCall(input: TriggerClickToCallInput): Promis
   const campid = (raw as { campid?: string | number })?.campid;
   if (campid === undefined || campid === null) {
     logger.error("[callerdesk] click-to-call response missing campid", raw);
-    throw new ApiError("CallerDesk did not return a call id", STATUS_CODES.SERVER_ERROR);
+    throw new ApiError(publicMessage("CallerDesk did not return a call id"), STATUS_CODES.SERVER_ERROR);
   }
 
   return { providerCallId: String(campid), raw };

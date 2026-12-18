@@ -20,7 +20,7 @@ export function TelecallerPanel({ range }: { range: RangeState }) {
   const [orderStatus, setOrderStatus] = useState<string>("ALL");
   const rangeInvalid = range.range === "custom" && Boolean(validateCustomRange(range.from, range.to));
   const query = { range: range.range, from: range.range === "custom" ? range.from : undefined, to: range.range === "custom" ? range.to : undefined, salespersonId, paymentMode, orderStatus };
-  const data = useQuery({ queryKey: ["orders-dashboard", "telecaller", query], queryFn: () => ordersDashboardApi.telecaller(query), enabled: !rangeInvalid, placeholderData: keepPreviousData, refetchInterval: 60_000 });
+  const data = useQuery({ queryKey: ["orders-dashboard", "telecaller", query], queryFn: () => ordersDashboardApi.telecaller(query), enabled: !rangeInvalid, placeholderData: keepPreviousData, refetchInterval: 5 * 60_000 });
   const r = data.data;
 
   return (

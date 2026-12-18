@@ -365,7 +365,8 @@ export function ActiveCallDialog({
     ...leadCallsQueryOptions(lead.id),
     refetchInterval: (query) => {
       const call = query.state.data?.find((c) => c.id === callId);
-      return call && TERMINAL_CALL_STATUSES.has(call.status) ? false : 3000;
+      if (call && TERMINAL_CALL_STATUSES.has(call.status)) return false;
+      return query.state.dataUpdateCount < 600 ? 3000 : 30_000; // an end that never arrives must not be asked about every 3 s for ever
     },
   });
   const call = calls?.find((c) => c.id === callId);

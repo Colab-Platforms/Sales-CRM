@@ -63,7 +63,7 @@ describe("Abandoned checkout Items filter", () => {
       assert.deepEqual(all.map((o) => [o.name, o.sku, o.count]), [["Herbal Paan Masala", "T-HPM", 2], ["Sleep Gummies", "T-SG", 1], ["Varjasaki", "T-VJ", 1]]);
       const mine = (await w.svc.listItemOptions(w.as(w.manager))).items;
       assert.deepEqual(mine.map((o) => o.name), ["Herbal Paan Masala", "Sleep Gummies"], "a manager only sees products of their own queue");
-      assert.deepEqual((await w.svc.listItemOptions(w.as(w.admin), "gumm")).items.map((o) => o.name), ["Sleep Gummies"]);
+      assert.deepEqual((await w.svc.listItemOptions(w.as(w.admin), "gumm")).items.filter((o) => o.sku?.startsWith("T-")).map((o) => o.name), ["Sleep Gummies"]);
       assert.deepEqual((await w.svc.listItemOptions(w.as(w.manager), "zzz")).items, []);
     });
   });

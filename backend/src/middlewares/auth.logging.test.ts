@@ -8,7 +8,8 @@ import { Role } from "../../generated/prisma/enums.js";
 
 process.env.JWT_SECRET ||= "throwaway-test-secret";
 const { signToken } = await import("../lib/jwt.js");
-const { requireAuth } = await import("./auth.js");
+const { requireAuth, setUserStatusLookup } = await import("./auth.js");
+setUserStatusLookup(async () => "ACTIVE");
 const { errorHandler } = await import("./errorHandler.js");
 const { requestId } = await import("./requestId.js");
 

@@ -11,11 +11,11 @@ export const ticketsKeys = {
 
 // Live inbox: a ticket or reply from the other side shows up without a manual reload.
 export const ticketListQueryOptions = (params: TicketListParams) =>
-  queryOptions({ queryKey: ticketsKeys.list(params), queryFn: () => ticketsApi.list(params), staleTime: 10_000, placeholderData: keepPreviousData, refetchInterval: 30_000, refetchOnWindowFocus: true });
+  queryOptions({ queryKey: ticketsKeys.list(params), queryFn: () => ticketsApi.list(params), staleTime: 10_000, placeholderData: keepPreviousData, refetchInterval: 60_000, refetchOnWindowFocus: true });
 
 export const ticketDetailQueryOptions = (id: string) =>
-  queryOptions({ queryKey: ticketsKeys.detail(id), queryFn: () => ticketsApi.get(id), staleTime: 5_000, refetchInterval: 20_000 });
+  queryOptions({ queryKey: ticketsKeys.detail(id), queryFn: () => ticketsApi.get(id), staleTime: 5_000, refetchInterval: 60_000 });
 
 /** Sidebar badge: tickets still open or in progress in this user's scope. */
 export const openTicketCountQueryOptions = () =>
-  queryOptions({ queryKey: ticketsKeys.openCount(), queryFn: () => ticketsApi.openCount(), staleTime: 30_000, refetchInterval: 60_000, retry: false });
+  queryOptions({ queryKey: ticketsKeys.openCount(), queryFn: () => ticketsApi.openCount(), staleTime: 30_000, refetchInterval: 2 * 60_000, retry: false });

@@ -31,7 +31,10 @@ describe("health endpoints", () => {
   it("/health stays a plain liveness check (no auth, no database)", async () => {
     const res = await get("/health");
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { success: true, message: "ok" });
+    const body = (await res.json()) as Record<string, unknown>;
+    assert.equal(body.success, true);
+    assert.equal(body.message, "ok");
+    assert.deepEqual(Object.keys(body).sort(), ["environment", "gitCommit", "message", "success"]); // build info only, nothing from the database
   });
 
   it("/health/db rejects a caller with no token (401) and a non-admin (403) - before any database work", async () => {

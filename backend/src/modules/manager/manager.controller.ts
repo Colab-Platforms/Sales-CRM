@@ -3,10 +3,14 @@ import { sendResponse } from "@/utils/responseUtils.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
 import ManagerService from "./manager.service.js";
 import type { AuthRequest } from "@/middlewares/auth.js";
+import { ttlCache } from "@/utils/ttlCache.js";
 import { managerAnalyticsService } from "./manager.analytics.js";
 import { validateAnalyticsQuery } from "./manager.analytics.validators.js";
 import { isDrillMetric, segmentReportService } from "./manager.segment-report.js";
 import { XLSX_MIME } from "../report-automation/report-automation.xlsx.js";
+
+// Several managers/tabs asking for the same dashboard within a minute share one computation. Short, because it also carries live salesperson status.
+const analyticsResults = ttlCache<unknown>(60_000);
 
 const managerService = new ManagerService();
 
@@ -41,7 +45,7 @@ export const getAnalyticsOverview = async (req: AuthRequest, res: Response): Pro
   try {
     const { error, value } = validateAnalyticsQuery(req.query);
     if (error) return sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
-    const result = await managerAnalyticsService.overview(req.user!, value);
+    const result = await analyticsResults(managerAnalyticsService, JSON.stringify(["overview", req.user!.id, req.user!.role, value]), () => managerAnalyticsService.overview(req.user!, value));
     sendResponse(res, true, result, "OK", STATUS_CODES.OK);
   } catch (error: any) {
     sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
@@ -67,7 +71,7 @@ export const getSalespersonAnalytics = async (req: AuthRequest, res: Response): 
   try {
     const { error, value } = validateAnalyticsQuery({ ...req.query, salespersonId: req.params.salespersonId });
     if (error) return sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
-    const result = await managerAnalyticsService.salesperson(req.user!, value);
+    const result = await analyticsResults(managerAnalyticsService, JSON.stringify(["salesperson", req.user!.id, req.user!.role, value]), () => managerAnalyticsService.salesperson(req.user!, value));
     sendResponse(res, true, result, "OK", STATUS_CODES.OK);
   } catch (error: any) {
     sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);

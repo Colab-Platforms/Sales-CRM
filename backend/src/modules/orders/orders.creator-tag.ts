@@ -10,8 +10,9 @@ import type { Prisma } from "../../../generated/prisma/client.js";
 import { logger } from "@/utils/logger.js";
 import { asRecord, safeMessage, type Db } from "../integrations/integrations.common.js";
 import { ShopifyClient } from "../shopify/shopify.client.js";
-import { ShopifyConfigError, loadShopifyConfig } from "../shopify/shopify.config.js";
+import { loadShopifyConfig } from "../shopify/shopify.config.js";
 import { addShopifyOrderTags, getShopifyOrderTags } from "../shopify/shopify.orders.write.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 export const CREATOR_TAG_PREFIX = "Order Created by ";
 const CREATOR_TAG = /^Order Created by\b/i;
@@ -90,7 +91,7 @@ export async function syncCreatorTag(db: Db, orderId: string, ctx: CreatorTagSyn
   try {
     client = (ctx.getShopifyClient ?? (() => new ShopifyClient(loadShopifyConfig())))();
   } catch (error) {
-    const reason = error instanceof ShopifyConfigError ? error.message : safeMessage(error instanceof Error ? error.message : String(error));
+    const reason = safeMessage(userFacingReason(error, "Shopify could not be updated"));
     await remember({ status: "failed", tag: desired, failedAt: now.toISOString(), reason });
     return { status: "failed", tag: desired, reason };
   }
@@ -102,7 +103,7 @@ export async function syncCreatorTag(db: Db, orderId: string, ctx: CreatorTagSyn
     await remember({ status: "synced", tag: desired, syncedAt: now.toISOString() });
     return { status: "synced", tag: desired };
   } catch (error) {
-    const reason = safeMessage(error instanceof Error ? error.message : String(error));
+    const reason = safeMessage(userFacingReason(error, "Shopify could not be updated"));
     await remember({ status: "failed", tag: desired, failedAt: now.toISOString(), reason });
     logger.warn(`Shopify creator tag sync failed for order ${orderId}: ${reason}`);
     return { status: "failed", tag: desired, reason };

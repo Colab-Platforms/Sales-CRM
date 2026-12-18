@@ -256,3 +256,143 @@ model ReportSnapshot {
   @@index([reportDate])
   @@map("report_snapshots")
 }
+
+// ---------------------------------------------------------------------------------------------- Customer Message (migration 20261130000000)
+// A manual, one-off WhatsApp template message sent to selected CRM contacts from the Report Automation page (not the daily report). The user picks an APPROVED template, types every variable value by hand,
+// reviews the preview, then sends now or at a chosen time. The batch stores exactly what was sent (template snapshot + ordered values); each recipient has its own status, which only ever moves forward
+// from Meta's webhook callbacks (SENT = accepted by WhatsApp, never "delivered").
+
+enum CustomerMessageBatchStatus {
+  SCHEDULED
+  PROCESSING
+  COMPLETED
+  CANCELLED
+
+  @@map("customer_message_batch_status")
+}
+
+enum CustomerMessageStatus {
+  SCHEDULED
+  QUEUED
+  SENDING
+  // Accepted by the WhatsApp Cloud API. Not proof of delivery.
+  SENT
+  // DELIVERED / READ only ever come from Meta's status webhook.
+  DELIVERED
+  READ
+  FAILED
+  // No answer from Meta (timeout / dropped connection): it may have been delivered, so it is never re-sent automatically.
+  UNCERTAIN
+  CANCELLED
+
+  @@map("customer_message_status")
+}
+
+model CustomerMessageBatch {
+  id String @id @default(uuid()) @db.Uuid
+
+  // Sent by a client per submit: the same key can never create a second batch (double click, retried request).
+  idempotencyKey String @unique @map("idempotency_key") @db.VarChar(80)
+
+  // The template as it was when the batch was created (the template row may later change or be removed).
+  templateId       String? @map("template_id") @db.Uuid
+  templateName     String  @map("template_name") @db.VarChar(150)
+  templateLanguage String  @map("template_language") @db.VarChar(10)
+  templateBody     String  @map("template_body")
+  // Everything the user reviewed (header, footer, buttons, variables ...), compared again at the moment of sending. Migration 20261201000000.
+  templateSnapshot Json?   @map("template_snapshot")
+  // sha-256 of the submitted request: a reused key with different content is refused.
+  requestHash      String? @map("request_hash") @db.Char(64)
+  // Ordered [{ name, value }] in the template's own variable order - exactly what goes into the WhatsApp payload.
+  values           Json    @map("values")
+  previewText      String  @map("preview_text")
+
+  status       CustomerMessageBatchStatus @default(SCHEDULED) @map("status")
+  // Null = sent immediately.
+  scheduledFor DateTime?                  @map("scheduled_for")
+  startedAt    DateTime?                  @map("started_at")
+  completedAt  DateTime?                  @map("completed_at")
+  cancelledAt  DateTime?                  @map("cancelled_at")
+
+  // Plain user id (no relation), like the report automation's ownerId.
+  createdById String @map("created_by_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  recipients CustomerMessageRecipient[]
+
+  @@index([status, scheduledFor])
+  @@index([createdById, createdAt])
+  @@map("customer_message_batches")
+}
+
+model CustomerMessageRecipient {
+  id String @id @default(uuid()) @db.Uuid
+
+  batchId String               @map("batch_id") @db.Uuid
+  batch   CustomerMessageBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  leadId String? @map("lead_id") @db.Uuid
+  name   String? @map("name") @db.VarChar(150)
+  // E.164
+  phone  String  @map("phone") @db.VarChar(20)
+
+  status   CustomerMessageStatus @default(SCHEDULED) @map("status")
+  attempts Int                   @default(0) @map("attempts")
+
+  providerMessageId String? @map("provider_message_id") @db.VarChar(255)
+  error             String? @map("error") @db.VarChar(500)
+
+  queuedAt    DateTime? @map("queued_at")
+  sentAt      DateTime? @map("sent_at")
+  deliveredAt DateTime? @map("delivered_at")
+  readAt      DateTime? @map("read_at")
+  failedAt    DateTime? @map("failed_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // One send per phone per batch, enforced by the database.
+  @@unique([batchId, phone])
+  @@index([providerMessageId])
+  @@index([status, updatedAt])
+  @@map("customer_message_recipients")
+}
+
+// A Meta status callback (sent / delivered / read / failed) that arrived while a Customer Message send was still in flight - before the CRM had saved Meta's message id from the send response, so it could not
+// be matched yet. It is kept here (durable, not in memory) and replayed the moment the id is saved. Written ONLY while at least one Customer Message recipient is mid-send, deleted when replayed, and any
+// leftover (an event for some other kind of message) is purged after an hour. One row per (message id, status): a duplicate callback is ignored.
+model CustomerMessageStatusEvent {
+  id String @id @default(uuid()) @db.Uuid
+
+  providerMessageId String   @map("provider_message_id") @db.VarChar(255)
+  status            String   @map("status") @db.VarChar(12)
+  occurredAt        DateTime @map("occurred_at")
+  errorCode         String?  @map("error_code") @db.VarChar(100)
+  errorMessage      String?  @map("error_message") @db.VarChar(500)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([providerMessageId, status])
+  @@index([createdAt])
+  @@map("customer_message_status_events")
+}
+
+// A Manager's PRIVATE Customer Message recipient: a WhatsApp number that person chose to message, kept for them alone. It is NOT a CRM lead - it carries no ownership, group or assignment and gives no access to any
+// CRM record - so a number that already belongs to another team's lead can be saved here without touching that lead. Only the owner (and no other Manager) can list, select or send to it; one row per (owner, number).
+// ownerId is a plain id like CustomerMessageBatch.createdById (no foreign key), so nothing about users or leads changes.
+model CustomerMessageContact {
+  id String @id @default(uuid()) @db.Uuid
+
+  ownerId String @map("owner_id") @db.Uuid
+  name    String @map("name") @db.VarChar(150)
+  // E.164
+  phone   String @map("phone") @db.VarChar(20)
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([ownerId, phone])
+  @@map("customer_message_contacts")
+}

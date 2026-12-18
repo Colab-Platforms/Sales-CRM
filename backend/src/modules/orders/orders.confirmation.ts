@@ -10,8 +10,9 @@ import type { Prisma } from "../../../generated/prisma/client.js";
 import { logger } from "@/utils/logger.js";
 import { asRecord, safeMessage, type Db } from "../integrations/integrations.common.js";
 import { ShopifyClient } from "../shopify/shopify.client.js";
-import { ShopifyConfigError, loadShopifyConfig } from "../shopify/shopify.config.js";
+import { loadShopifyConfig } from "../shopify/shopify.config.js";
 import { addShopifyOrderTags, getShopifyOrderTags, removeShopifyOrderTags } from "../shopify/shopify.orders.write.js";
+import { userFacingReason, UserFacingError } from "../../utils/publicErrors.js";
 
 export const CONFIRMATION_TAG_PREFIX = "CRM Confirmed by ";
 const CONFIRMATION_TAG = /^CRM Confirmed by\b/i;
@@ -62,8 +63,8 @@ export async function recordConfirmation(tx: Db, orderId: string, actor: Confirm
     tx.user.findUnique({ where: { id: actor.id }, select: { id: true, name: true, username: true } }),
     tx.order.findUnique({ where: { id: orderId }, select: { id: true, leadId: true, orderNumber: true, confirmedByUserId: true, confirmedByName: true, confirmedAt: true } }),
   ]);
-  if (!user) throw new Error("The confirming user no longer exists");
-  if (!order) throw new Error("Order not found");
+  if (!user) throw new UserFacingError("The confirming user no longer exists");
+  if (!order) throw new UserFacingError("Order not found");
   const name = (user.name?.trim() || user.username || "CRM user").slice(0, 150);
   const base = { confirmedByUserId: user.id, confirmedByName: name, previousConfirmedByUserId: order.confirmedByUserId, previousConfirmedByName: order.confirmedByName };
   if (order.confirmedByUserId === user.id && order.confirmedAt) return { changed: false, ...base };
@@ -135,7 +136,7 @@ export async function syncConfirmationTag(db: Db, orderId: string, ctx: TagSyncC
     try {
       client = (ctx.getShopifyClient ?? (() => new ShopifyClient(loadShopifyConfig())))();
     } catch (error) {
-      const reason = error instanceof ShopifyConfigError ? error.message : safeMessage(error instanceof Error ? error.message : String(error));
+      const reason = safeMessage(userFacingReason(error, "Shopify could not be updated"));
       await remember({ status: "failed", tag: desired, failedAt: now.toISOString(), reason });
       return { status: "failed", tag: desired, reason };
     }
@@ -150,7 +151,7 @@ export async function syncConfirmationTag(db: Db, orderId: string, ctx: TagSyncC
       await remember({ status: "synced", tag: desired, syncedAt: now.toISOString(), removed: plan.remove });
       last = { status: "synced", tag: desired };
     } catch (error) {
-      const reason = safeMessage(error instanceof Error ? error.message : String(error));
+      const reason = safeMessage(userFacingReason(error, "Shopify could not be updated"));
       await remember({ status: "failed", tag: desired, failedAt: now.toISOString(), reason });
       logger.warn(`Shopify confirmation tag sync failed for order ${orderId}: ${reason}`);
       return { status: "failed", tag: desired, reason };

@@ -24,6 +24,8 @@ import type {
 // AiSensyProvider/GupshupProvider above.
 
 import { redactDeep, redactSecrets } from "./whatsapp.redact.js";
+import { parameterNameProblems } from "./whatsapp.template.variables.js";
+import { toProviderStructure } from "./whatsapp.template.structure.js";
 
 export interface MetaCloudApiCredentials {
   readonly phoneNumberId: string;
@@ -159,9 +161,10 @@ export class MetaCloudApiProvider implements WhatsAppProvider {
     return masked;
   }
 
-  private async post(body: Record<string, unknown>, label: string): Promise<Record<string, unknown>> {
+  private async post(body: Record<string, unknown>, label: string, options: { noRetry?: boolean } = {}): Promise<Record<string, unknown>> {
     let lastError: unknown;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    const attempts = options.noRetry ? 1 : 2;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
       let response: Response;
       try {
         response = await this.fetchImpl(this.messagesUrl(), {
@@ -179,19 +182,24 @@ export class MetaCloudApiProvider implements WhatsAppProvider {
       const parsed = await response.json().catch(() => null);
       if (response.ok) return isObject(parsed) ? parsed : {};
 
-      if (RETRYABLE_STATUS.has(response.status) && attempt === 0) {
+      if (RETRYABLE_STATUS.has(response.status) && attempt === 0 && attempts > 1) {
         lastError = parsed;
         continue; // rate-limited/transient - retry once
       }
       // Sanitized diagnostic log (no token, masked recipient) - Meta's own error body is never a secret,
       // it's what actually explains a rejected send (wrong parameter format, unapproved template, etc.).
       logger.error(`Meta Cloud API rejected the ${label} message (HTTP ${response.status})`, { request: this.sanitizedForLog(body), metaError: redactDeep(isObject(parsed) ? parsed.error : parsed, [this.config.accessToken, this.config.appSecret, this.config.verifyToken]) });
-      throw new WhatsAppSendError(this.safe(`Meta Cloud API rejected the ${label} message (HTTP ${response.status}): ${describeMetaError(parsed)}`), redactDeep(parsed, [this.config.accessToken, this.config.appSecret, this.config.verifyToken]));
+      // A 5xx is Meta failing while handling the request: the message may or may not have been accepted, so it is "ambiguous". A 4xx is a definite refusal.
+      throw new WhatsAppSendError(this.safe(`Meta Cloud API rejected the ${label} message (HTTP ${response.status}): ${describeMetaError(parsed)}`), redactDeep(parsed, [this.config.accessToken, this.config.appSecret, this.config.verifyToken]), response.status >= 500);
     }
-    throw new WhatsAppSendError(this.safe(`Could not reach Meta Cloud API for ${label}: ${lastError instanceof Error ? lastError.message : String(lastError)}`), redactDeep(lastError instanceof Error ? lastError.message : lastError, [this.config.accessToken, this.config.appSecret, this.config.verifyToken]));
+    // The request may have reached Meta before the connection dropped / timed out, so this is NOT a definite refusal.
+    throw new WhatsAppSendError(this.safe(`Could not reach Meta Cloud API for ${label}: ${lastError instanceof Error ? lastError.message : String(lastError)}`), redactDeep(lastError instanceof Error ? lastError.message : lastError, [this.config.accessToken, this.config.appSecret, this.config.verifyToken]), true);
   }
 
   async sendTemplateMessage(input: SendTemplateMessageInput): Promise<SendTemplateMessageResult> {
+    // The one gate every Meta template send passes: a name over 20 characters is refused here, before any request, as a definite (not ambiguous) refusal.
+    const nameProblems = parameterNameProblems(input.paramNames ?? []);
+    if (nameProblems.length > 0) throw new WhatsAppSendError(`${nameProblems.join(" ")} Nothing was sent.`);
     // Every template this CRM submits to Meta uses parameter_format: "named" (whatsapp.template.meta-payload.ts) -
     // Meta's Send Message API rejects a named-format template sent with positional-only parameters (no
     // parameter_name), which is exactly the HTTP 400 this fixes. Falls back to positional only if the caller
@@ -215,6 +223,7 @@ export class MetaCloudApiProvider implements WhatsAppProvider {
         template: { name: input.templateName, language: { code: input.languageCode ?? "en" }, components },
       },
       "template",
+      { noRetry: input.noRetry },
     );
     return { providerMessageId: firstMessageId(body), raw: body };
   }
@@ -363,6 +372,7 @@ export class MetaCloudApiProvider implements WhatsAppProvider {
         status: TEMPLATE_STATUS_MAP[typeof row.status === "string" ? row.status.toLowerCase() : ""] ?? "UNKNOWN",
         quality: isObject(row.quality_score) && typeof row.quality_score.score === "string" ? row.quality_score.score : null,
         rejectedReason: typeof row.rejected_reason === "string" ? row.rejected_reason : null,
+        structure: toProviderStructure(row.components),
       });
     }
     return { supported: true, templates };

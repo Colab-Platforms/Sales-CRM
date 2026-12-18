@@ -59,7 +59,7 @@ export function SalespersonPerformanceTable({
               <thead>
                 <tr className="border-b border-border text-xs text-muted-foreground">
                   <th className="py-2.5 pr-3 pl-5 text-left font-medium">Salesperson</th>
-                  {["Leads", "Contacted", "Interested", "Converted", "Conversion", "Calls", "Productivity"].map((h) => (
+                  {["Leads", "Pending for Calling", "Contacted", "Interested", "Converted", "Conversion", "Calls", "Productivity"].map((h) => (
                     <th key={h} className="px-3 py-2.5 text-right font-medium">
                       {h}
                     </th>
@@ -89,6 +89,7 @@ export function SalespersonPerformanceTable({
                       </div>
                     </td>
                     <td className="px-3 text-right tabular-nums">{formatNumber(p.leads)}</td>
+                    <td className="px-3 text-right font-medium tabular-nums">{p.pendingForCalling === undefined ? "—" : formatNumber(p.pendingForCalling)}</td>
                     <td className="px-3 text-right tabular-nums">{formatNumber(p.contacted)}</td>
                     <td className="px-3 text-right tabular-nums">{formatNumber(p.interested)}</td>
                     <td className="px-3 text-right font-medium tabular-nums">{formatNumber(p.converted)}</td>
@@ -129,6 +130,7 @@ export function SalespersonPerformanceTable({
                   <dl className="grid grid-cols-4 gap-2 text-center text-xs">
                     {[
                       ["Leads", formatNumber(p.leads)],
+                      ["Pending", p.pendingForCalling === undefined ? "—" : formatNumber(p.pendingForCalling)],
                       ["Contacted", formatNumber(p.contacted)],
                       ["Interested", formatNumber(p.interested)],
                       ["Converted", formatNumber(p.converted)],

@@ -186,3 +186,8 @@ export interface UpdateRecruiterPayload {
   phone?: string;
   status?: "ACTIVE" | "INACTIVE";
 }
+
+export interface DeleteUsersResult {
+  deleted: Array<{ id: string; name: string; role: string }>;
+  refused: Array<{ id: string; name: string | null; role: string | null; reason: string }>;
+}

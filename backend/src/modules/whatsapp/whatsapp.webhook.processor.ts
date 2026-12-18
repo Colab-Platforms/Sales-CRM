@@ -1,5 +1,6 @@
 import type { NormalizedIncomingMessage, NormalizedStatusUpdate, WhatsAppProvider } from "./whatsapp.provider.js";
 import { backoffMs, MAX_ATTEMPTS, type WebhookStore } from "./whatsapp.webhook.store.js";
+import { userFacingReason } from "../../utils/publicErrors.js";
 
 // Turns one stored delivery into database writes. Both parseIncomingWebhook and
 // parseDeliveryStatusWebhook are always attempted: each only recognises its own payload shape and
@@ -36,7 +37,7 @@ export async function processWhatsAppWebhookEvent(id: string, deps: ProcessorDep
     return handled ? "processed" : "ignored";
   } catch (error) {
     const exhausted = event.attempts >= MAX_ATTEMPTS;
-    const message = error instanceof Error ? error.message : String(error);
+    const message = userFacingReason(error, "The event could not be processed (details are in the server log)");
     await deps.store.fail(id, message, exhausted ? null : new Date(now().getTime() + backoffMs(event.attempts)));
     return exhausted ? "failed" : "retry";
   }

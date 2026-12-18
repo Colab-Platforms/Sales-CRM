@@ -80,7 +80,7 @@ export function ReportHistory({ timezone, removable, onRemove, removing }: { tim
   const history = useQuery({
     queryKey: ["report-automation", "deliveries", page, status, date],
     queryFn: () => reportAutomationApi.deliveries(page, PAGE_SIZE, { ...(status ? { status } : {}), ...(date ? { date } : {}) }),
-    refetchInterval: 30_000,
+    refetchInterval: 2 * 60_000,
     placeholderData: (prev) => prev,
   });
   const retry = useMutation({

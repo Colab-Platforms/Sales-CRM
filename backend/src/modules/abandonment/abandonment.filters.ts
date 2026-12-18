@@ -129,6 +129,7 @@ export function buildAbandonmentListWhere(query: ListAbandonmentsQuery, leadScop
   else if (query.assignment === "UNASSIGNED_TELECALLER") and.push({ lead: { ownerId: null } });
   if (query.managerId) and.push({ lead: { assignedManagerId: query.managerId } });
   if (query.salespersonId) and.push({ lead: { ownerId: query.salespersonId } });
+  if (query.pending) and.push({ lead: { workingStatus: { in: ["NEW", "ASSIGNED"] } } });
   if (query.bucket === "TODAY") and.push({ lead: { bucketDate: bucketToday(now), bucketDoneAt: null } });
   if (query.items && query.items.length > 0) and.push(abandonmentItemsWhere(query.items));
   // AI Agent filters (shared with the Leads and Customers lists): they combine with every filter above.

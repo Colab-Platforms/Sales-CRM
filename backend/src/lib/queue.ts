@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 import { PgBoss } from "pg-boss";
 import { logger } from "@/utils/logger.js";
 
@@ -17,7 +18,8 @@ export function getQueue(): Promise<PgBoss> {
   const connectionString = process.env.QUEUE_DATABASE_URL ?? process.env.DATABASE_URL;
   if (!connectionString) throw new Error("DATABASE_URL (or QUEUE_DATABASE_URL) is required for the job queue");
 
-  const boss = new PgBoss({ connectionString });
+  // pg-boss's own housekeeping would otherwise query every few seconds around the clock. No cron jobs are scheduled here.
+  const boss = new PgBoss({ connectionString, schedule: false, superviseIntervalSeconds: 3600, monitorIntervalSeconds: 3600, bamIntervalSeconds: 3600, queueCacheIntervalSeconds: 3600 });
   boss.on("error", (error: Error) => logger.error(`[queue] ${error.message}`));
 
   startPromise = boss.start().then((started: PgBoss) => {
@@ -25,4 +27,17 @@ export function getQueue(): Promise<PgBoss> {
     return started;
   });
   return startPromise;
+}
+
+// Workers do not poll on their own timer (it cannot be slowed at night). Instead they are woken right after a job is
+// sent, and by one quiet-aware timer per queue that picks up retries and delayed jobs.
+export const WORKER_POLL_SECONDS = 3600;
+
+export async function wakeWorkers(queue: string): Promise<void> {
+  const boss = await getQueue();
+  for (const worker of boss.getWipData()) if (worker.name === queue) boss.notifyWorker(worker.id);
+}
+
+export function wakeWorkersPeriodically(queue: string): void {
+  jobInterval(() => void wakeWorkers(queue).catch((error: Error) => logger.warn(`[queue] wake failed: ${error.message}`)), 30_000).unref();
 }

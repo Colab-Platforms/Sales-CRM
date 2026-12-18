@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma.js";
 import { Role, LeadWorkingStatus } from "../../../generated/prisma/enums.js";
 import type { AuthUser } from "@/middlewares/auth.js";
 import { statusForRole } from "@/lib/leadStatusView.js";
+import { cachedDuplicateCheckoutIds } from "../orders/abandoned.dashboard.canonical.js";
 
 type StatusCounts = Record<LeadWorkingStatus, number>;
 
@@ -59,7 +60,12 @@ class DashboardService {
   }
 
   private async salespersonDashboard(userId: string) {
-    const [statusRows, totalLeads, recentLeads] = await Promise.all([
+    // PENDING FOR CALLING: this salesperson's own abandoned leads (the queue they work) still waiting for a first call: status New, or Assigned which a salesperson sees as New, all time.
+    // It is what the Abandoned Leads page lists with ?range=all&pending=true, so the card number and the list it opens agree. Contacted, converted and not-interested leads are not in these statuses.
+    // (a checkout re-entered under a new cart id is one row on that page, so duplicates are left out here too)
+    const dups = await cachedDuplicateCheckoutIds(prisma, { start: new Date(0) });
+    const [pendingForCalling, statusRows, totalLeads, recentLeads] = await Promise.all([
+      prisma.abandonment.count({ where: { ...(dups.length > 0 ? { id: { notIn: dups } } : {}), lead: { ownerId: userId, workingStatus: { in: ["NEW", "ASSIGNED"] } } } }),
       prisma.lead.groupBy({
         by: ["workingStatus"],
         where: { ownerId: userId, ...ACTIVE_LEAD },
@@ -90,6 +96,7 @@ class DashboardService {
     return {
       role: Role.SALESPERSON,
       totalLeads,
+      pendingForCalling,
       statusCounts,
       recentLeads: recentLeads.map((lead) => ({ ...lead, workingStatus: statusForRole(lead.workingStatus, Role.SALESPERSON) })),
     };

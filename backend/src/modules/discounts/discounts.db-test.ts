@@ -1,5 +1,6 @@
 // Discounts: the configured custom default, Fastrr coupons (stubbed Fastrr source), resolution + validation, Create Order persistence.
 // The CRM has no coupon table. Every DB test runs in ONE transaction that is always rolled back.
+import { FastrrConfigError } from "../offers/fastrr.config.js";
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -61,7 +62,7 @@ describe("options: custom ₹50 default + live Fastrr coupons only", () => {
     assert.deepEqual(o.fastrr.coupons.map((c) => [c.code, c.type, c.value]), [["FASTRR100", "FIXED", "100"], ["FASTRR10P", "PERCENT", "10"], ["MIN1000", "FIXED", "100"]]);
   });
   it("when Fastrr is not configured/unreachable: unavailable with the reason, and NO invented coupons", async () => {
-    const o = await new DiscountsService(prisma as never, stub(new Error("Fastrr offers are not configured: FASTRR_API_TOKEN is not set"))).options("ORDER");
+    const o = await new DiscountsService(prisma as never, stub(new FastrrConfigError("Fastrr offers are not configured: FASTRR_API_TOKEN is not set"))).options("ORDER");
     assert.deepEqual([o.fastrr.available, o.fastrr.coupons.length], [false, 0]);
     assert.match(o.fastrr.reason!, /FASTRR_API_TOKEN/);
     assert.deepEqual(o.defaultDiscount, { type: "FIXED", value: "50" }, "the custom default still works without Fastrr");

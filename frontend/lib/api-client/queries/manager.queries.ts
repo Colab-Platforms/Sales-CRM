@@ -3,7 +3,7 @@ import { managerAnalyticsApi, managerApi } from "../endpoints/manager.api";
 import type { AnalyticsQuery } from "../types/manager-analytics.types";
 
 /** How often dashboards and reports re-read their figures while open. */
-const ANALYTICS_REFRESH_MS = 60_000;
+const ANALYTICS_REFRESH_MS = 5 * 60_000;
 
 export const managerKeys = {
   all: ["manager"] as const,

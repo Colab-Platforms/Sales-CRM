@@ -1,3 +1,4 @@
+import { jobInterval } from "@/lib/jobInterval.js";
 import { logger } from "@/utils/logger.js";
 import { sweepNewUnassigned } from "./abandonment.pool.service.js";
 
@@ -20,7 +21,7 @@ export async function abandonedPoolTick(): Promise<void> {
 }
 
 export function startAbandonedPoolSweep(): NodeJS.Timeout {
-  const timer = setInterval(() => void abandonedPoolTick(), TICK_MS);
+  const timer = jobInterval(() => void abandonedPoolTick(), TICK_MS);
   timer.unref?.();
   return timer;
 }

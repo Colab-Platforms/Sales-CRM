@@ -177,15 +177,16 @@ describe("Shopify-originated orders", () => {
 
 describe("Shiprocket stays independent of the Shopify switch", () => {
   const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : e.name.endsWith(".ts") && !e.name.includes("test") ? [join(dir, e.name)] : []));
-  it("no Shiprocket module reads the setting, the saved decision, or the push gate", () => {
-    for (const f of files(join(import.meta.dirname, "../shiprocket"))) {
+  it("no Shiprocket module except the channel-ref decision reads the setting, the saved decision, or the push gate", () => {
+    for (const f of files(join(import.meta.dirname, "../shiprocket")).filter((x) => !x.endsWith("shiprocket.channel-ref.ts"))) {
       assert.doesNotMatch(readFileSync(f, "utf8").replace(/^\s*\/\/.*$/gm, ""), /shopify-sync\.setting|shopifySyncDecision|shopifyPushBlocked|crm-order-sync/, f);
     }
   });
-  it("shipment creation builds its channel order id from the CRM order number (suffixed only for a later attempt), not from any Shopify link", () => {
+  it("shipment creation builds its channel order id through decideChannelRef / channelOrderIdFor (suffixed only for a later attempt)", () => {
     const src = readFileSync(join(import.meta.dirname, "../shiprocket/shiprocket.shipments.service.ts"), "utf8");
-    assert.match(src, /channelOrderId = \(order\.shipments\.length === 0 \? order\.orderNumber : `\$\{order\.orderNumber\}-/);
-    assert.doesNotMatch(src, /order\.externalId|order\.externalNumber/);
+    assert.match(src, /const ref = decideChannelRef\(order\)/);
+    assert.match(src, /channelOrderId = channelOrderIdFor\(ref\.base, order\.shipments\.length,/);
+    assert.doesNotMatch(src, /shopify-sync\.setting|shopifySyncDecision|shopifyPushBlocked|crm-order-sync/);
   });
   it("the OFF decision is applied in exactly one place: the Shopify push", () => {
     const orders = readFileSync(join(import.meta.dirname, "../orders/orders.service.ts"), "utf8");

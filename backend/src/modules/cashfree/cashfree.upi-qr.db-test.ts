@@ -1,5 +1,6 @@
 // Dynamic UPI QR against the real schema: order association, exact amount / currency, idempotent retries, the sandbox-only gate, payment confirmation through the webhook (only Cashfree's own answer counts),
 // and the WhatsApp send with its link-QR fallback. ONE rolled-back transaction per test on the isolated test database. Cashfree, Shopify and Meta are fakes: nothing real is called or sent.
+import { UserFacingError } from "../../utils/publicErrors.js";
 import { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -54,7 +55,7 @@ function fakeCashfree(opts: { amountOverride?: string; unusablePay?: boolean; pa
     },
     payUpiQr: async (session) => {
       calls.pay++;
-      if (opts.unusablePay) throw new Error("Cashfree answered without a usable UPI QR image");
+      if (opts.unusablePay) throw new UserFacingError("Cashfree answered without a usable UPI QR image");
       const order = [...orders.values()].find((o) => o.paymentSessionId === session)!;
       const amount = order.orderAmount!;
       const text = opts.qr === "web" ? `https://payments-test.cashfree.com/links/${order.orderId}` : opts.qr === "wrongAmount" ? upiText("1.00", "INR", order.orderId) : opts.qr === "wrongCurrency" ? upiText(amount, "USD", order.orderId) : opts.qr === "noAmount" ? `upi://pay?pa=simulated@mock&pn=SIMULATED&cu=INR&tn=${order.orderId}` : upiText(amount, "INR", order.orderId);

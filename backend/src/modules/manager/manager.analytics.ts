@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma.js";
+import type { Prisma } from "../../../generated/prisma/client.js";
+import { cachedDuplicateCheckoutIds } from "../orders/abandoned.dashboard.canonical.js";
 import { ApiError } from "@/utils/apiError.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
 import {
@@ -438,6 +440,25 @@ class ManagerAnalyticsService {
       return { ...rest, uniqueLeads: leadSet.size };
     };
 
+    // --- ALL-TIME abandoned-lead counts per salesperson, for the two all-time dashboard cards. Never limited by the report period or any filter.
+    // Total = the abandoned leads assigned to the person (exactly what the Abandoned Leads page shows for that telecaller with All days, so the per-person totals add up to its overall count);
+    // Pending = of those, the ones still New or Assigned (no first call yet). The same condition drives the list the card opens (abandonment list `pending`), so number and list agree.
+    // A checkout re-entered under a new cart id is ONE row on that page (the canonical duplicate rule), so those duplicate rows are left out here too.
+    const dups = await cachedDuplicateCheckoutIds(prisma, { start: new Date(0) });
+    const notDup: Prisma.AbandonmentWhereInput = dups.length > 0 ? { id: { notIn: dups } } : {};
+    const counted = await Promise.all(
+      ids.map(async (id) => {
+        const [total, pending] = await Promise.all([
+          prisma.abandonment.count({ where: { ...notDup, lead: { ownerId: id } } }),
+          prisma.abandonment.count({ where: { ...notDup, lead: { ownerId: id, workingStatus: { in: ["NEW", "ASSIGNED"] } } } }),
+        ]);
+        return [id, { total, pending }] as const;
+      }),
+    );
+    const allTimeBy = new Map(counted);
+    const pendingBy = { get: (id: string) => allTimeBy.get(id)?.pending };
+    const totalBy = { get: (id: string) => allTimeBy.get(id)?.total };
+
     // --- per salesperson
     const salespeople = team.map((p) => {
       const stats = leadStats.get(p.id)!;
@@ -451,6 +472,8 @@ class ManagerAnalyticsService {
         accountStatus: p.status,
         workStatus: statuses.get(p.id) ?? WorkStatus.OFFLINE,
         ...stats,
+        pendingForCalling: pendingBy.get(p.id) ?? 0,
+        totalLeadsAllTime: totalBy.get(p.id) ?? 0,
         ...c,
         productiveMs,
         ...salesOut(salesByPerson.get(p.id)),
