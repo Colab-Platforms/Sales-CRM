@@ -24,7 +24,7 @@ import { normalizeMobile, normalizeEmail } from "@/lib/leadIdentity.js";
 import { isAbandonedImportBatch } from "@/lib/importBatchKind.js";
 import { bucketToday } from "@/lib/leadBucket.js";
 import { ASSIGN_SYNC_LIMIT, getAssignJob, hasRunningJob, startAssignJob } from "./lead.assign-job.js";
-import { AssignPlanError, distribution, planGroup, type PlannedLead } from "./lead.assign-plan.js";
+import { AssignPlanError, distribution, planGroup, type PlanGroupInput, type PlannedLead } from "./lead.assign-plan.js";
 import { nextPoolMember } from "../abandonment/abandonment.pool.js";
 import {
   Role,
@@ -1038,6 +1038,38 @@ class LeadService {
     }
     const result = await this.bulkAssignPlanned(user, entries, AssignmentType.MANUAL);
     return { applied: true as const, total: plan.length, groups: summaries, assignedCount: result.assignedCount, unchangedCount: result.unchangedCount };
+  }
+
+  /**
+   * Plans (and optionally applies) ONE group over leads the CALLER has already resolved and scoped (the Abandoned Leads page resolves its own filters). Same rules as planTelecallerAssignment:
+   * only active telecallers (a manager: their own team), `expectedTotal` guards against the pool changing since the preview, a big save becomes a chunked job. Already-owned leads are skipped
+   * (retry-safe); leads owned by someone else are REASSIGNED (previous assignment closed, new one recorded by bulkAssignPlanned).
+   */
+  async planResolvedLeads(user: AuthUser, leadIds: string[], group: PlanGroupInput, apply: boolean, expectedTotal?: number) {
+    const ids = [...new Set(leadIds)].sort();
+    const people = await prisma.user.findMany({ where: { id: { in: group.salespersonIds }, role: Role.SALESPERSON, status: UserStatus.ACTIVE }, select: { id: true, name: true } });
+    const names = new Map(people.map((p) => [p.id, p.name]));
+    if (group.salespersonIds.some((id) => !names.has(id))) throw new ApiError("Invalid or inactive telecaller", STATUS_CODES.BAD_REQUEST);
+    if (user.role === Role.MANAGER) for (const id of group.salespersonIds) await this.resolveTeamMember(user.id, id);
+    if (expectedTotal !== undefined && expectedTotal !== ids.length) throw new ApiError(`The leads changed since the preview (${expectedTotal} then, ${ids.length} now). Preview again.`, STATUS_CODES.CONFLICT);
+    let plan: PlannedLead[];
+    try {
+      plan = planGroup(group, ids);
+    } catch (error) {
+      if (error instanceof AssignPlanError) throw new ApiError(error.message, STATUS_CODES.BAD_REQUEST);
+      throw error;
+    }
+    if (plan.length > MAX_PLAN_LEADS) throw new ApiError(`At most ${MAX_PLAN_LEADS.toLocaleString("en-IN")} leads can be assigned at once. Narrow the selection.`, STATUS_CODES.BAD_REQUEST);
+    const groups = [{ label: "Selection", total: ids.length, mode: group.mode, distribution: distribution(plan, group.salespersonIds).map((d) => ({ ...d, name: names.get(d.salespersonId) ?? "" })) }];
+    if (!apply) return { applied: false as const, total: plan.length, groups };
+    const entries = plan.map((p) => ({ leadId: p.leadId, salespersonId: p.salespersonId, type: p.type === "MANUAL" ? AssignmentType.MANUAL : AssignmentType.ROUND_ROBIN }));
+    if (entries.length > ASSIGN_SYNC_LIMIT) {
+      if (hasRunningJob(user.id)) throw new ApiError("An assignment you started is still running. Wait for it to finish.", STATUS_CODES.CONFLICT);
+      const job = startAssignJob(user.id, entries, (chunk) => this.bulkAssignPlanned(user, chunk, AssignmentType.MANUAL));
+      return { applied: false as const, job: { id: job.id, status: job.status, total: job.total, processed: 0, assignedCount: 0, unchangedCount: 0, error: null as string | null }, total: plan.length, groups };
+    }
+    const result = await this.bulkAssignPlanned(user, entries, AssignmentType.MANUAL);
+    return { applied: true as const, total: plan.length, groups, assignedCount: result.assignedCount, unchangedCount: result.unchangedCount };
   }
 
   async bulkAssignSalespersons(managerId: string, body: BulkAssignSalespersonBody) {

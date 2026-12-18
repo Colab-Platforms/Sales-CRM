@@ -1,225 +1,246 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { mySalespersonsQueryOptions } from "@/lib/api-client/queries/manager.queries";
-import { assignableTelecallersQueryOptions } from "@/lib/api-client/queries/abandonment.queries";
+import { abandonmentKeys, assignableTelecallersQueryOptions } from "@/lib/api-client/queries/abandonment.queries";
 import { useAuthStore } from "@/stores/auth-store";
-import { useBulkAssignSalespersonMutation } from "@/lib/api-client/mutations/abandonment.mutations";
+import { abandonmentApi } from "@/lib/api-client/endpoints/abandonment.api";
 import { getErrorMessage } from "@/lib/api-client/client";
-import type { BulkAssignSalespersonResult } from "@/lib/api-client/types/abandonment.types";
-import { countByPerson, roundRobinPlan } from "@/lib/assignment-plan";
+import type { AbandonmentAssignPlanPayload, AbandonmentAssignPlanResult } from "@/lib/api-client/types/abandonment.types";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
 
-/** Looks up the name and number of a selected lead (known from the pages shown and from "Select all"). */
-export type LeadLabelLookup = (abandonmentId: string) => { name: string; leadNumber: string } | undefined;
+type Method = "ROUND_ROBIN" | "MANUAL";
+const n = (v: number) => v.toLocaleString("en-IN");
 
-type Method = "MANUAL" | "ROUND_ROBIN";
+/** Equal split of `total` over `k` people: the counts differ by at most one, the first (total mod k) people get the extra lead (7,277 over 3 = 2,426 / 2,426 / 2,425). */
+export function equalCounts(total: number, k: number): number[] {
+  return k <= 0 ? [] : Array.from({ length: k }, (_, i) => Math.floor(total / k) + (i < total % k ? 1 : 0));
+}
+
+/** What is being assigned: the ticked leads, or everything the page's filters match (minus the few un-ticked since). Thousands of ids are never sent. */
+export type AssignSelection = { abandonmentIds: string[] } | { filters: Record<string, unknown>; excludeIds: string[] };
 
 /**
- * Assign the selected abandoned leads to salespeople. Two modes, both with several salespeople:
- *  - Manual: tick the salespeople, then choose which of them gets each lead (or fill the choices in one go).
- *  - Round Robin: tick the salespeople; the leads are dealt one by one across them, as evenly as possible (100 leads over 3 people = 34 / 33 / 33), with a preview before confirming.
- * The server saves the whole request or none of it; the result screen shows what was actually saved per salesperson.
+ * Assign abandoned leads to telecallers - any number of leads, already-assigned ones included (they are REASSIGNED: the previous assignment is closed and the new one recorded).
+ * Tick the telecallers, choose Equal (as evenly as possible) or Manual (a lead count per telecaller), check the server's preview, confirm. A big save runs on the server in chunks with live progress;
+ * a lead already with its telecaller is skipped, so repeating a save never duplicates history.
  */
 export function AssignAbandonmentSalespersonDialog({
   open,
   onOpenChange,
-  abandonmentIds,
-  labelOf,
+  selection,
+  count,
   onDone,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  abandonmentIds: string[];
-  labelOf?: LeadLabelLookup;
+  selection: AssignSelection;
+  count: number;
   onDone: () => void;
 }) {
-  // Admin / HR pick from every active telecaller, a manager from their own team.
   const role = useAuthStore((s) => s.user?.role);
   const direct = role === "ADMIN" || role === "HR";
   const managerTeam = useQuery({ ...mySalespersonsQueryOptions(), enabled: open && !direct });
   const allTelecallers = useQuery({ ...assignableTelecallersQueryOptions(), enabled: open && direct });
-  const { data: salespersons, isPending, error } = direct ? allTelecallers : managerTeam;
-  const bulkAssign = useBulkAssignSalespersonMutation();
+  const { data: salespersons, isPending, error: loadError } = direct ? allTelecallers : managerTeam;
+  const queryClient = useQueryClient();
   const [method, setMethod] = useState<Method>("ROUND_ROBIN");
-  const [chosen, setChosen] = useState<string[]>([]); // in the order they were ticked: the Round Robin order
-  const [manual, setManual] = useState<Record<string, string>>({}); // abandonmentId -> salespersonId ("" = not assigned)
-  const [result, setResult] = useState<BulkAssignSalespersonResult | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [counts, setCounts] = useState<Record<string, string>>({});
+  const [review, setReview] = useState<AbandonmentAssignPlanResult | null>(null);
+  const [result, setResult] = useState<{ assignedCount: number; unchangedCount: number } | null>(null);
+  const [progress, setProgress] = useState<{ processed: number; total: number } | null>(null);
 
   const team = useMemo(() => salespersons ?? [], [salespersons]);
-  const nameOf = (id: string) => team.find((t) => t.id === id)?.name ?? "Salesperson";
+  const nameOf = (id: string) => team.find((t) => t.id === id)?.name ?? "Telecaller";
 
-  // Reset the form each time the dialog opens (adjusting state during render, not in an effect).
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
       setMethod("ROUND_ROBIN");
       setChosen([]);
-      setManual({});
+      setCounts({});
+      setReview(null);
       setResult(null);
-      bulkAssign.reset();
+      setProgress(null);
     }
   }
 
+  const equal = useMemo(() => equalCounts(count, chosen.length), [count, chosen.length]);
+  const manualCounts = chosen.map((id) => ({ salespersonId: id, count: Number.parseInt(counts[id] ?? "", 10) || 0 }));
+  const manualSum = manualCounts.reduce((s, c) => s + c.count, 0);
+  const problem =
+    count === 0 ? "No leads are selected." : chosen.length === 0 ? "Select at least one telecaller." : method === "MANUAL" && manualSum !== count ? `The counts add up to ${n(manualSum)}; ${n(count)} lead(s) are selected. They must be equal.` : null;
+
   function toggle(id: string, checked: boolean) {
     setChosen((prev) => (checked ? (prev.includes(id) ? prev : [...prev, id]) : prev.filter((x) => x !== id)));
-    // a salesperson who is un-ticked can no longer be the manual choice of a lead
-    if (!checked) setManual((prev) => Object.fromEntries(Object.entries(prev).map(([lead, sp]) => [lead, sp === id ? "" : sp])));
+    setReview(null);
+  }
+  function splitEvenly() {
+    setCounts(Object.fromEntries(chosen.map((id, i) => [id, String(equal[i] ?? 0)])));
+    setReview(null);
   }
 
-  const roundRobin = useMemo(() => roundRobinPlan(abandonmentIds, chosen), [abandonmentIds, chosen]);
-  const manualPlan = abandonmentIds.flatMap((id) => (manual[id] && chosen.includes(manual[id]!) ? [{ abandonmentId: id, salespersonId: manual[id]! }] : []));
-  const plan = method === "ROUND_ROBIN" ? roundRobin : manualPlan;
-  const summary = countByPerson(plan, chosen);
-  const unassignedManual = method === "MANUAL" ? abandonmentIds.length - manualPlan.length : 0;
+  const body = (apply: boolean, expectedTotal?: number): AbandonmentAssignPlanPayload => ({
+    ...selection,
+    mode: method,
+    salespersonIds: chosen,
+    ...(method === "MANUAL" ? { counts: manualCounts } : {}),
+    ...(expectedTotal !== undefined ? { expectedTotal } : {}),
+    apply,
+  });
 
-  const problem =
-    abandonmentIds.length === 0 ? "No leads are selected." : chosen.length === 0 ? "Select at least one salesperson." : method === "MANUAL" && manualPlan.length === 0 ? "Choose a salesperson for at least one lead." : null;
-
-  function handleSubmit() {
-    if (problem) return;
-    bulkAssign.mutate(
-      method === "ROUND_ROBIN" ? { abandonmentIds, method, salespersonIds: chosen } : { abandonmentIds, method, assignments: manualPlan },
-      {
-        onSuccess: (res) => {
-          setResult(res);
-          toast.success(`${res.assignedCount} abandoned lead(s) assigned${res.unchangedCount ? `; ${res.unchangedCount} already belonged to that salesperson` : ""}.`);
-        },
-      },
-    );
-  }
+  const previewMutation = useMutation({ mutationFn: () => abandonmentApi.assignPlan(body(false)), onSuccess: setReview });
+  const confirmMutation = useMutation({
+    // A big save is a server-side job (chunked, one transaction per chunk): start it, then poll. A lost poll is only retried; repeating a finished chunk changes nothing.
+    mutationFn: async () => {
+      const r = await abandonmentApi.assignPlan(body(true, review!.total));
+      if (!r.job) return { assignedCount: r.assignedCount ?? 0, unchangedCount: r.unchangedCount ?? 0 };
+      let misses = 0;
+      setProgress({ processed: 0, total: r.job.total });
+      for (;;) {
+        await new Promise((res) => setTimeout(res, 1500));
+        try {
+          const j = await abandonmentApi.assignJob(r.job.id);
+          misses = 0;
+          setProgress({ processed: j.processed, total: j.total });
+          if (j.status === "FAILED") throw new Error(j.error ?? "The assignment stopped.");
+          if (j.status === "DONE") return { assignedCount: j.assignedCount, unchangedCount: j.unchangedCount };
+        } catch (e) {
+          if (e instanceof Error && e.message && /already assigned|stopped/.test(e.message)) throw e;
+          if (++misses >= 20) throw new Error("Lost contact with the server while the assignment was running. It may still be running or may have finished: check the leads, then run it again if needed - leads already assigned are skipped.");
+        }
+      }
+    },
+    onSuccess: (r) => {
+      setProgress(null);
+      setResult(r);
+      toast.success(`${n(r.assignedCount)} abandoned lead(s) assigned${r.unchangedCount ? `; ${n(r.unchangedCount)} already belonged to that telecaller` : ""}.`);
+      void queryClient.invalidateQueries({ queryKey: abandonmentKeys.all });
+    },
+    onError: () => {
+      setProgress(null);
+      void queryClient.invalidateQueries({ queryKey: abandonmentKeys.all });
+    },
+  });
+  const error = previewMutation.error ?? confirmMutation.error;
+  const busy = previewMutation.isPending || confirmMutation.isPending;
 
   function close() {
+    if (busy) return;
     if (result) onDone();
     else onOpenChange(false);
   }
 
-  const label = (id: string) => labelOf?.(id);
-
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
       {open ? (
-        <DialogContent className="sm:max-w-[560px]">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[560px]">
           <DialogHeader>
             <DialogTitle>{result ? "Assignment saved" : "Assign Salesperson"}</DialogTitle>
-            <DialogDescription>{abandonmentIds.length} abandoned lead(s) selected.</DialogDescription>
+            <DialogDescription>{n(count)} abandoned lead(s) selected. Leads that already have a telecaller are reassigned.</DialogDescription>
           </DialogHeader>
 
           {result ? (
             <div className="space-y-3" data-testid="assign-result">
               <p className="text-sm">
-                <span className="font-semibold">{result.assignedCount}</span> lead{result.assignedCount === 1 ? "" : "s"} assigned
-                {result.unchangedCount ? `, ${result.unchangedCount} already belonged to the chosen salesperson` : ""}.
+                <span className="font-semibold">{n(result.assignedCount)}</span> lead{result.assignedCount === 1 ? "" : "s"} assigned
+                {result.unchangedCount ? `, ${n(result.unchangedCount)} already belonged to the chosen telecaller` : ""}.
               </p>
               <div className="sketch-outline divide-y text-sm">
-                {chosen.map((id) => {
-                  const row = result.perSalesperson?.find((r) => r.salespersonId === id);
-                  return (
-                    <div key={id} className="flex items-center justify-between px-3 py-2" data-testid="assign-result-row">
-                      <span>{row?.name ?? nameOf(id)}</span>
-                      <span className="tabular-nums">
-                        <span className="font-semibold">{row?.assignedCount ?? 0}</span> assigned{row?.unchangedCount ? ` · ${row.unchangedCount} unchanged` : ""}
-                      </span>
-                    </div>
-                  );
-                })}
+                {review?.groups[0]?.distribution.map((d) => (
+                  <div key={d.salespersonId} className="flex items-center justify-between px-3 py-2" data-testid="assign-result-row">
+                    <span>{d.name || nameOf(d.salespersonId)}</span>
+                    <span className="tabular-nums"><span className="font-semibold">{n(d.count)}</span> lead{d.count === 1 ? "" : "s"}</span>
+                  </div>
+                ))}
               </div>
-              {unassignedManual > 0 ? <p className="text-xs text-muted-foreground">{unassignedManual} selected lead(s) had no salesperson chosen and were left as they were.</p> : null}
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Assignment mode">
-                {(["MANUAL", "ROUND_ROBIN"] as const).map((m) => (
+              <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Distribution">
+                {(["ROUND_ROBIN", "MANUAL"] as const).map((m) => (
                   <label key={m} className="sketch-outline flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-sm font-medium has-checked:border-primary/60 has-checked:bg-primary/8">
-                    <input type="radio" name="assign-mode" checked={method === m} onChange={() => setMethod(m)} />
-                    {m === "MANUAL" ? "Manual" : "Round Robin"}
+                    <input type="radio" name="assign-mode" checked={method === m} disabled={busy} onChange={() => { setMethod(m); setReview(null); }} />
+                    {m === "ROUND_ROBIN" ? "Equal distribution" : "Manual distribution"}
                   </label>
                 ))}
               </div>
               <p className="text-xs text-muted-foreground" data-testid="mode-help">
-                {method === "MANUAL"
-                  ? "Tick the salespeople, then choose which of them gets each lead. Leads you leave unchosen are not assigned."
-                  : "Tick the salespeople. The selected leads are dealt one by one across them, in the order ticked, as evenly as possible."}
+                {method === "MANUAL" ? "Tick the telecallers and enter how many leads each gets. The numbers must add up to the selected leads." : "Tick the telecallers. The leads are shared as evenly as possible; any remainder goes to the first telecallers ticked."}
               </p>
 
-              {error ? <p className="text-sm text-destructive">{getErrorMessage(error, "Failed to load salespeople.")}</p> : null}
-              {!isPending && !error && team.length === 0 ? <p className="text-sm text-muted-foreground">{direct ? "No active telecallers found." : "No salespeople report to you yet."}</p> : null}
+              {loadError ? <p className="text-sm text-destructive">{getErrorMessage(loadError, "Failed to load telecallers.")}</p> : null}
+              {!isPending && !loadError && team.length === 0 ? <p className="text-sm text-muted-foreground">{direct ? "No active telecallers found." : "No salespeople report to you yet."}</p> : null}
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <Label>Salespeople ({chosen.length} selected)</Label>
+                  <Label>Telecallers ({chosen.length} selected)</Label>
                   <div className="flex gap-1">
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setChosen(team.map((t) => t.id))} disabled={team.length === 0}>Select all</Button>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => { setChosen([]); setManual({}); }} disabled={chosen.length === 0}>Clear</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => { setChosen(team.map((t) => t.id)); setReview(null); }} disabled={team.length === 0 || busy}>Select all</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => { setChosen([]); setCounts({}); setReview(null); }} disabled={chosen.length === 0 || busy}>Clear</Button>
                   </div>
                 </div>
-                <div className="sketch-outline max-h-40 space-y-0.5 overflow-y-auto p-1.5">
-                  {team.map((sp) => (
-                    <label key={sp.id} className="flex cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-2 text-sm hover:bg-muted">
-                      <input type="checkbox" checked={chosen.includes(sp.id)} onChange={(e) => toggle(sp.id, e.target.checked)} />
-                      <span className="flex-1">{sp.name}{sp.groupName ? ` — ${sp.groupName}` : ""}</span>
-                      {method === "ROUND_ROBIN" && chosen.includes(sp.id) ? <span className="text-xs tabular-nums text-muted-foreground">#{chosen.indexOf(sp.id) + 1}</span> : null}
-                    </label>
-                  ))}
+                <div className="sketch-outline max-h-56 space-y-0.5 overflow-y-auto p-1.5">
+                  {team.map((sp) => {
+                    const on = chosen.includes(sp.id);
+                    const idx = chosen.indexOf(sp.id);
+                    return (
+                      <div key={sp.id} className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm hover:bg-muted">
+                        <label className="flex flex-1 cursor-pointer items-center gap-2.5">
+                          <input type="checkbox" checked={on} disabled={busy} onChange={(e) => toggle(sp.id, e.target.checked)} />
+                          <span className="flex-1">{sp.name}{sp.groupName ? ` — ${sp.groupName}` : ""}</span>
+                        </label>
+                        {on && method === "ROUND_ROBIN" ? <span className="text-xs tabular-nums text-muted-foreground" data-testid="equal-count">{n(equal[idx] ?? 0)} lead(s)</span> : null}
+                        {on && method === "MANUAL" ? (
+                          <input
+                            type="number"
+                            min={0}
+                            inputMode="numeric"
+                            aria-label={`Leads for ${sp.name}`}
+                            className="h-8 w-24 rounded-md border bg-background px-2 text-right text-sm tabular-nums"
+                            value={counts[sp.id] ?? ""}
+                            disabled={busy}
+                            onChange={(e) => { setCounts((prev) => ({ ...prev, [sp.id]: e.target.value })); setReview(null); }}
+                          />
+                        ) : null}
+                      </div>
+                    );
+                  })}
                 </div>
+                {method === "MANUAL" && chosen.length > 0 ? (
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span data-testid="manual-sum">{n(manualSum)} of {n(count)} lead(s) allocated</span>
+                    <Button type="button" size="sm" variant="outline" onClick={splitEvenly} disabled={busy}>Split evenly</Button>
+                  </div>
+                ) : null}
               </div>
 
-              {method === "MANUAL" && chosen.length > 0 ? (
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Label>Who gets each lead</Label>
-                    <div className="flex flex-wrap items-center gap-1">
-                      <NativeSelect aria-label="Give every lead to" value="" onChange={(e) => e.target.value && setManual(Object.fromEntries(abandonmentIds.map((id) => [id, e.target.value])))} className="h-8 w-44">
-                        <option value="">All leads to…</option>
-                        {chosen.map((id) => <option key={id} value={id}>{nameOf(id)}</option>)}
-                      </NativeSelect>
-                      <Button type="button" size="sm" variant="outline" onClick={() => setManual(Object.fromEntries(roundRobinPlan(abandonmentIds, chosen).map((p) => [p.abandonmentId, p.salespersonId])))}>Split evenly</Button>
-                      <Button type="button" size="sm" variant="ghost" onClick={() => setManual({})}>Clear</Button>
-                    </div>
-                  </div>
-                  <div className="sketch-outline max-h-56 divide-y overflow-y-auto" data-testid="manual-leads">
-                    {abandonmentIds.map((id) => (
-                      <div key={id} className="flex items-center justify-between gap-3 px-3 py-1.5 text-sm">
-                        <span className="min-w-0 flex-1 truncate">
-                          {label(id)?.name ?? "Lead"} <span className="text-xs text-muted-foreground">{label(id)?.leadNumber ?? id.slice(0, 8)}</span>
-                        </span>
-                        <NativeSelect aria-label={`Salesperson for ${label(id)?.name ?? id}`} value={manual[id] ?? ""} onChange={(e) => setManual((prev) => ({ ...prev, [id]: e.target.value }))} className="h-8 w-44">
-                          <option value="">Not assigned</option>
-                          {chosen.map((sp) => <option key={sp} value={sp}>{nameOf(sp)}</option>)}
-                        </NativeSelect>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {chosen.length > 0 ? (
+              {review ? (
                 <div className="space-y-1.5" data-testid="assign-preview">
-                  <Label>{method === "ROUND_ROBIN" ? "Preview: how the leads will be shared" : "Summary"}</Label>
+                  <Label>Preview: {n(review.total)} lead(s) will be assigned</Label>
                   <div className="sketch-outline divide-y text-sm">
-                    {summary.map((row) => (
-                      <div key={row.salespersonId} className="flex items-center justify-between px-3 py-1.5" data-testid="assign-preview-row">
-                        <span>{nameOf(row.salespersonId)}</span>
-                        <span className="tabular-nums"><span className="font-semibold">{row.count}</span> lead{row.count === 1 ? "" : "s"}</span>
+                    {review.groups[0]?.distribution.map((d) => (
+                      <div key={d.salespersonId} className="flex items-center justify-between px-3 py-1.5" data-testid="assign-preview-row">
+                        <span>{d.name || nameOf(d.salespersonId)}</span>
+                        <span className="tabular-nums"><span className="font-semibold">{n(d.count)}</span> lead{d.count === 1 ? "" : "s"}</span>
                       </div>
                     ))}
                   </div>
-                  {unassignedManual > 0 ? <p className="text-xs text-amber-600 dark:text-amber-400">{unassignedManual} lead(s) have no salesperson chosen and will not be assigned.</p> : null}
+                  <p className="text-xs text-muted-foreground">Leads that already belong to one of these telecallers are skipped; the others are moved to their new telecaller.</p>
                 </div>
               ) : null}
 
-              {problem && (chosen.length === 0 || method === "MANUAL") ? <p className="text-xs text-muted-foreground" data-testid="assign-problem">{problem}</p> : null}
-              {bulkAssign.error ? (
-                <p className="text-sm text-destructive" role="alert">
-                  {getErrorMessage(bulkAssign.error, "Failed to assign abandoned leads.")} No leads were assigned - the whole request is saved or none of it.
-                </p>
+              {progress ? (
+                <p role="status" className="text-sm" data-testid="assign-progress">Assigning… {n(progress.processed)} of {n(progress.total)}. Keep this window open; you can also leave it, the assignment continues on the server.</p>
               ) : null}
+              {problem && chosen.length > 0 ? <p className="text-xs text-muted-foreground" data-testid="assign-problem">{problem}</p> : null}
+              {error ? <p className="text-sm text-destructive" role="alert">{getErrorMessage(error, "Failed to assign abandoned leads.")}</p> : null}
             </div>
           )}
 
@@ -228,10 +249,16 @@ export function AssignAbandonmentSalespersonDialog({
               <Button onClick={close}>Done</Button>
             ) : (
               <>
-                <Button variant="outline" onClick={() => onOpenChange(false)} disabled={bulkAssign.isPending}>Cancel</Button>
-                <Button onClick={handleSubmit} disabled={Boolean(problem) || bulkAssign.isPending} data-testid="assign-confirm">
-                  {bulkAssign.isPending ? "Assigning..." : `Assign ${plan.length} lead${plan.length === 1 ? "" : "s"}`}
-                </Button>
+                <Button variant="outline" onClick={close} disabled={busy}>Cancel</Button>
+                {review ? (
+                  <Button onClick={() => confirmMutation.mutate()} disabled={busy} data-testid="assign-confirm">
+                    {confirmMutation.isPending ? "Assigning..." : `Confirm: assign ${n(review.total)} lead${review.total === 1 ? "" : "s"}`}
+                  </Button>
+                ) : (
+                  <Button onClick={() => previewMutation.mutate()} disabled={Boolean(problem) || busy} data-testid="assign-preview-button">
+                    {previewMutation.isPending ? "Checking..." : "Preview"}
+                  </Button>
+                )}
               </>
             )}
           </DialogFooter>
