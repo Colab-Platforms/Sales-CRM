@@ -76,17 +76,21 @@ function LeadsPageContent() {
   }
 
   const idFilter = idFilterOf(filters);
+  // What "select all N leads" sends to the server for ASSIGNING: the active filters, or {} = every lead the caller may see (right after an import there is no filter yet). Deleting still needs a real filter (idFilter).
+  const selectionFilter = idFilter ?? {};
   const total = data?.pagination.total ?? 0;
   const pageCount = data?.data.length ?? 0;
-  const useFilter = allMatching && idFilter !== null;
+  const useFilter = allMatching;
   const selectedCount = useFilter ? total : selectedIds.size;
 
   function toggleAll(checked: boolean) {
     if (!data) return;
+    setAllMatching(false);
     setSelectedIds(checked ? new Set(data.data.map((lead) => lead.id)) : new Set());
   }
 
   function toggleOne(id: string, checked: boolean) {
+    setAllMatching(false);
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (checked) next.add(id);
@@ -147,14 +151,8 @@ function LeadsPageContent() {
         }
       />
 
-      {selectedIds.size > 0 && !idFilter && pageCount > 0 && selectedIds.size === pageCount && total > pageCount ? (
-        <p className="sketch-outline bg-muted/50 px-4 py-2.5 text-sm text-muted-foreground" data-testid="unfiltered-note">
-          Selecting every lead across all pages is only available after you apply a filter or search ({total.toLocaleString("en-IN")} leads match right now). To delete every lead, use the separate <strong>Delete All Leads</strong> button (Admin only, typed confirmation).
-        </p>
-      ) : null}
-
-      {selectedIds.size > 0 && idFilter && pageCount > 0 && selectedIds.size === pageCount ? (
-        <SelectAllMatching pageCount={pageCount} total={total} allSelected={useFilter} onSelectAll={() => setAllMatching(true)} onClear={clearSelection} />
+      {selectedIds.size > 0 && pageCount > 0 && selectedIds.size === pageCount ? (
+        <SelectAllMatching pageCount={pageCount} total={total} filtered={idFilter !== null} allSelected={useFilter} onSelectAll={() => setAllMatching(true)} onClear={clearSelection} />
       ) : null}
 
       {selectedIds.size > 0 ? (
@@ -167,7 +165,7 @@ function LeadsPageContent() {
           onUpdateStatus={isAdmin && !useFilter ? () => setUpdateStatusOpen(true) : undefined}
           // Two different deletions (Admin only): what is selected on this page, or every lead matching the filters across all pages.
           onDeletePage={isAdmin ? () => setDeleteMode("PAGE") : undefined}
-          onDeleteMatching={isAdmin && useFilter ? () => setDeleteMode("MATCHING") : undefined}
+          onDeleteMatching={isAdmin && useFilter && idFilter ? () => setDeleteMode("MATCHING") : undefined}
         />
       ) : null}
 
@@ -225,7 +223,7 @@ function LeadsPageContent() {
         open={assignManagerOpen}
         onOpenChange={setAssignManagerOpen}
         leadIds={[...selectedIds]}
-        filter={useFilter ? idFilter : null}
+        filter={useFilter ? selectionFilter : null}
         count={selectedCount}
         onDone={() => {
           setAssignManagerOpen(false);
@@ -237,7 +235,7 @@ function LeadsPageContent() {
         onOpenChange={setAssignTelecallersOpen}
         leadIds={useFilter ? [] : [...selectedIds]}
         baseFilter={idFilter}
-        selectionFilter={useFilter ? idFilter : null}
+        selectionFilter={useFilter ? selectionFilter : null}
         selectionCount={selectedCount}
         isAdmin={isAdmin}
         onDone={() => {
@@ -249,7 +247,7 @@ function LeadsPageContent() {
         open={assignSalespersonOpen}
         onOpenChange={setAssignSalespersonOpen}
         leadIds={[...selectedIds]}
-        filter={useFilter ? idFilter : null}
+        filter={useFilter ? selectionFilter : null}
         count={selectedCount}
         isAdmin={isAdmin}
         onDone={() => {

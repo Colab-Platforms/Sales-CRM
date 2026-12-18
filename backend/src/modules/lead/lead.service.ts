@@ -23,6 +23,7 @@ import { FOLLOW_UP_TASK_TYPES, completePendingFollowUps, parseFollowUpAt, schedu
 import { normalizeMobile, normalizeEmail } from "@/lib/leadIdentity.js";
 import { isAbandonedImportBatch } from "@/lib/importBatchKind.js";
 import { bucketToday } from "@/lib/leadBucket.js";
+import { ASSIGN_SYNC_LIMIT, getAssignJob, hasRunningJob, startAssignJob } from "./lead.assign-job.js";
 import { AssignPlanError, distribution, planGroup, type PlannedLead } from "./lead.assign-plan.js";
 import { nextPoolMember } from "../abandonment/abandonment.pool.js";
 import {
@@ -980,6 +981,12 @@ class LeadService {
     );
   }
 
+  getAssignmentJob(user: AuthUser, id: string) {
+    const j = getAssignJob(id, user.id);
+    if (!j) throw new ApiError("Assignment not found (it may have finished long ago, or the server restarted). Check the leads' owners, then run it again if needed - leads already assigned are skipped.", STATUS_CODES.NOT_FOUND);
+    return { id: j.id, status: j.status, total: j.total, processed: j.processed, assignedCount: j.assignedCount, unchangedCount: j.unchangedCount, error: j.error };
+  }
+
   /**
    * "Assign telecallers" (Leads page): one or more GROUPS (a status category, or the leads the user ticked), each with its own telecallers and its own mode (round robin or manual counts).
    * `apply: false` only returns the distribution the user is asked to confirm; `apply: true` saves every group in ONE transaction (bulkAssignPlanned), so either all of it is saved or none.
@@ -1022,7 +1029,14 @@ class LeadService {
     }
     if (plan.length > MAX_PLAN_LEADS) throw new ApiError(`At most ${MAX_PLAN_LEADS.toLocaleString("en-IN")} leads can be assigned at once. Narrow the selection.`, STATUS_CODES.BAD_REQUEST);
     if (!apply) return { applied: false as const, total: plan.length, groups: summaries };
-    const result = await this.bulkAssignPlanned(user, plan.map((p) => ({ leadId: p.leadId, salespersonId: p.salespersonId, type: p.type === "MANUAL" ? AssignmentType.MANUAL : AssignmentType.ROUND_ROBIN })), AssignmentType.MANUAL);
+    const entries = plan.map((p) => ({ leadId: p.leadId, salespersonId: p.salespersonId, type: p.type === "MANUAL" ? AssignmentType.MANUAL : AssignmentType.ROUND_ROBIN }));
+    if (entries.length > ASSIGN_SYNC_LIMIT) {
+      if (hasRunningJob(user.id)) throw new ApiError("An assignment you started is still running. Wait for it to finish.", STATUS_CODES.CONFLICT);
+      // big save: chunked background job (each chunk is its own transaction, locks its leads in id order); the page polls getAssignmentJob
+      const job = startAssignJob(user.id, entries, (chunk) => this.bulkAssignPlanned(user, chunk, AssignmentType.MANUAL));
+      return { applied: false as const, job: { id: job.id, status: job.status, total: job.total, processed: 0, assignedCount: 0, unchangedCount: 0, error: null as string | null }, total: plan.length, groups: summaries };
+    }
+    const result = await this.bulkAssignPlanned(user, entries, AssignmentType.MANUAL);
     return { applied: true as const, total: plan.length, groups: summaries, assignedCount: result.assignedCount, unchangedCount: result.unchangedCount };
   }
 

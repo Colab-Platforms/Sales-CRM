@@ -164,7 +164,16 @@ export const assignTelecallers = async (req: AuthRequest, res: Response): Promis
       return;
     }
     const result = await leadService.planTelecallerAssignment(req.user!, value.groups, value.confirm === true);
-    sendResponse(res, true, result, result.applied ? "Leads assigned." : "Preview ready.", STATUS_CODES.OK);
+    const started = "job" in result;
+    sendResponse(res, true, result, started ? "Assignment started." : result.applied ? "Leads assigned." : "Preview ready.", started ? 202 : STATUS_CODES.OK);
+  } catch (error: any) {
+    sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
+  }
+};
+
+export const getAssignTelecallersJob = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    sendResponse(res, true, leadService.getAssignmentJob(req.user!, String(req.params.jobId)), "OK", STATUS_CODES.OK);
   } catch (error: any) {
     sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
   }
