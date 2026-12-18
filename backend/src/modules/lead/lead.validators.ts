@@ -6,6 +6,7 @@ import type {
   ListLeadsQuery,
   BulkAssignManagerBody,
   BulkAssignSalespersonBody,
+  AssignPlanGroupBody,
   BulkUpdateStatusBody,
   ImportPreviewBody,
   LeadIdFilter,
@@ -17,7 +18,7 @@ export const DELETE_ALL_PHRASE = "DELETE ALL";
 // version/variant bits, but Postgres's uuid column (and thus ids already in
 // the database, e.g. seeded rows) accepts any 32-hex-digit UUID regardless.
 const priorityEnum = z.enum(["LOW", "MEDIUM", "HIGH"]);
-const workingStatusEnum = z.enum(["NEW", "ASSIGNED", "RINGING", "BUSY", "CALL_BACK", "FOLLOW_UP", "SWITCHED_OFF", "DND", "NOT_REACHABLE", "INTERESTED", "NOT_INTERESTED", "CONVERTED"]);
+const workingStatusEnum = z.enum(["NEW", "ASSIGNED", "RINGING", "BUSY", "CALL_BACK", "FOLLOW_UP", "SWITCHED_OFF", "DND", "NOT_REACHABLE", "INTERESTED", "NOT_INTERESTED", "CONVERTED", "CATALOG_SENT"]);
 const assignmentEnum = z.enum(["UNASSIGNED", "ASSIGNED_TO_MANAGER", "ASSIGNED_TO_SALESPERSON"]);
 
 const createLeadSchema = z
@@ -144,6 +145,21 @@ const bulkAssignSalespersonSchema = z
     message: "salespersonId is required for manual assignment, salespersonIds is required for round robin",
   });
 
+const assignPlanGroupSchema = z
+  .object({
+    label: z.string().max(80).optional(),
+    leadIds: z.array(z.string().guid()).min(1, "No leads selected").max(20_000).optional(),
+    filter: leadIdFilterSchema.optional(),
+    expectedTotal: z.number().int().min(0).optional(),
+    mode: z.enum(["ROUND_ROBIN", "MANUAL"]),
+    salespersonIds: z.array(z.string().guid()).min(1, "Choose at least one telecaller").max(50),
+    counts: z.array(z.object({ salespersonId: z.string().guid(), count: z.number().int().min(0) }).strict()).max(50).optional(),
+  })
+  .strict()
+  .refine((g) => Boolean(g.leadIds?.length) !== Boolean(g.filter), { message: "Send either leadIds or a filter for each group" })
+  .refine((g) => g.mode !== "MANUAL" || Boolean(g.counts?.length), { message: "Enter how many leads each telecaller gets" });
+const assignPlanSchema = z.object({ groups: z.array(assignPlanGroupSchema).min(1, "Choose the leads to assign").max(20), confirm: z.boolean().optional() }).strict();
+
 const bulkUpdateStatusSchema = z.object({
   leadIds: z.array(z.string().guid()).min(1, "No leads selected"),
   workingStatus: workingStatusEnum,
@@ -175,3 +191,5 @@ export const validateBulkUpdateStatusSchema = (body: unknown) =>
 
 export const validateImportPreviewSchema = (body: unknown) =>
   validateSchema<ImportPreviewBody>(importPreviewSchema, body);
+
+export const validateAssignPlanSchema = (body: unknown) => validateSchema<{ groups: AssignPlanGroupBody[]; confirm?: boolean }>(assignPlanSchema, body);

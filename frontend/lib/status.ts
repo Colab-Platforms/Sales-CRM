@@ -13,6 +13,7 @@ export const STATUS_LABELS: Record<LeadWorkingStatus, string> = {
   INTERESTED: "Interested",
   NOT_INTERESTED: "Not interested",
   CONVERTED: "Converted",
+  CATALOG_SENT: "Catalog sent",
 };
 
 /*
@@ -40,6 +41,7 @@ export const STATUS_COLORS: Record<LeadWorkingStatus, string> = {
   INTERESTED: "bg-cyan-500/12 text-cyan-700 border-cyan-500/35 dark:text-cyan-300",
   NOT_INTERESTED: "bg-red-600/12 text-red-700 border-red-600/35 dark:text-red-300",
   CONVERTED: "bg-emerald-600/12 text-emerald-700 border-emerald-600/35 dark:text-emerald-300",
+  CATALOG_SENT: "bg-teal-500/12 text-teal-700 border-teal-500/35 dark:text-teal-300",
 };
 
 /** Solid fills for the breakdown bar segments and the dots that label them. */
@@ -56,6 +58,7 @@ export const STATUS_FILLS: Record<LeadWorkingStatus, string> = {
   INTERESTED: "bg-cyan-500",
   NOT_INTERESTED: "bg-red-600",
   CONVERTED: "bg-emerald-600",
+  CATALOG_SENT: "bg-teal-500",
 };
 
 export const STATUS_ORDER: LeadWorkingStatus[] = [
@@ -71,4 +74,5 @@ export const STATUS_ORDER: LeadWorkingStatus[] = [
   "INTERESTED",
   "NOT_INTERESTED",
   "CONVERTED",
+  "CATALOG_SENT",
 ];

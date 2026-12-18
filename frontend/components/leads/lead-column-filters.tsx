@@ -19,6 +19,8 @@ export type ColumnFilterState = Omit<LeadListParams, "page" | "limit">;
 const CELL = "h-8 w-full min-w-0 rounded-md border bg-background px-2 text-xs";
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
 const NONE = "NONE";
+/** Status-dropdown entry for leads with no telecaller: it sets the Salesperson filter to "Unassigned" (there is no such status). */
+const UNASSIGNED_OPTION = "__UNASSIGNED__";
 
 /** A text box that waits for a pause in typing before it filters, so every keystroke is not a request. */
 function DebouncedText({ value, onCommit, placeholder, label }: { value: string; onCommit: (v: string) => void; placeholder: string; label: string }) {
@@ -83,8 +85,9 @@ export function LeadColumnFilters({ value, onChange, role, resetKey, onClearAll 
         </select>
       </TableCell>
       <TableCell className="min-w-32">
-        <select className={CELL} aria-label="Filter by status" value={value.workingStatus ?? ""} onChange={(e) => set({ workingStatus: (empty(e.target.value) as LeadWorkingStatus | undefined) })}>
+        <select className={CELL} aria-label="Filter by status" value={value.workingStatus ?? (!isSalesperson && value.salespersonId === NONE ? UNASSIGNED_OPTION : "")} onChange={(e) => (e.target.value === UNASSIGNED_OPTION ? set({ workingStatus: undefined, salespersonId: NONE }) : set({ workingStatus: empty(e.target.value) as LeadWorkingStatus | undefined, ...(e.target.value === "" && value.salespersonId === NONE ? { salespersonId: undefined } : {}) }))}>
           <option value="">All statuses</option>
+          {!isSalesperson ? <option value={UNASSIGNED_OPTION}>Unassigned</option> : null}
           {STATUS_ORDER.filter((s) => !isSalesperson || s !== "ASSIGNED").map((s) => (
             <option key={s} value={s}>
               {STATUS_LABELS[s]}

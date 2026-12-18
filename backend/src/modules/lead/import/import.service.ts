@@ -12,6 +12,8 @@ import { detectColumns, IMPORT_FIELDS, readCustomer, rowProblem, type ColumnMapp
 import { readRows, uniqueHeaders } from "./import.file.js";
 import { enqueueImport, isImportRunning } from "./import.runner.js";
 import { taggingColumn, taggingTally, type TaggingSummary } from "./import.tagging.js";
+import { loadImportTelecallers } from "./import.assignees.js";
+import { assignmentHeader, isSpecialHeader, readRowExtras, statusHeader, type TelecallerIndex } from "./import.status.js";
 
 // FILE IMPORT v2 (Excel / CSV): upload & stage -> detected columns (+ optional manual fixes) -> preview with duplicate / invalid counts -> background import with live progress -> failed-rows download.
 // The upload request only STAGES the file's rows (LeadImportRow); nothing becomes a lead until the user confirms, and the heavy work runs outside the HTTP request (import.runner.ts).
@@ -36,7 +38,15 @@ export type ImportPreview = {
   problems: { row: number; reason: string }[];
   /** Lead statuses from the Tagging column, counted over the rows that will be imported; null when the file has no such column. */
   tagging: TaggingSummary | null;
+  /** The Status column (strict) or, for a file with a Tagging column, the older lenient reading. Counts cover the rows that will be imported. */
+  statusColumn: { column: string | null; strict: boolean; counts: { status: string; count: number }[]; invalidRows: number; invalidValues: { value: string; count: number }[] };
+  /** The Assignment column: leads per telecaller, leads left unassigned, and names that are not an active telecaller (those rows are NOT imported). */
+  assignmentColumn: { column: string | null; counts: { name: string; count: number }[]; unassigned: number; invalidRows: number; invalidValues: { value: string; count: number }[] };
+  /** Information only: a number already in the CRM, or repeated in the file, is still imported as its own new lead (the importer never merges or skips). */
+  duplicates: { existingInCrm: number; repeatedInFile: number };
 };
+
+const top = (m: Map<string, number>, limit = 20) => [...m].map(([value, count]) => ({ value, count })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)).slice(0, limit);
 
 class LeadImportService {
   private async getBatch(user: AuthUser, batchId: string) {
@@ -87,7 +97,7 @@ class LeadImportService {
         const remembered = await prisma.leadImportMapping.findUnique({ where: { signature: detectColumns(headers).signature } });
         const detection = detectColumns(headers, (remembered?.mapping as ColumnMapping | undefined) ?? null);
         await prisma.leadImportBatch.update({ where: { id: batch.id }, data: { totalRows: staged, signature: detection.signature, columnMapping: { v: 2, headers, mapping: detection.mapping } as unknown as Prisma.InputJsonValue } });
-        const preview = await this.computePreview(batch.id, detection.mapping, headers);
+        const preview = await this.computePreview(batch.id, detection.mapping, headers, await loadImportTelecallers(user));
         return {
           batchId: batch.id,
           fileName: file.originalname,
@@ -97,7 +107,7 @@ class LeadImportService {
           columns: detection.columns.map((c) => ({ ...c, samples: sample.map((s) => s[c.header]).filter((v): v is string => Boolean(v)) })),
           mapping: detection.mapping,
           needsReview: detection.needsReview.map((c) => ({ header: c.header, conflictWith: c.conflictWith })),
-          unrecognized: detection.unrecognized.map((c) => c.header),
+          unrecognized: detection.unrecognized.filter((c) => !isSpecialHeader(c.header)).map((c) => c.header),
           preview,
         };
       } catch (error) {
@@ -112,20 +122,43 @@ class LeadImportService {
   // ---------------------------------------------------------------------------------------------- 2. mapping & preview
 
   /** Counts for the preview step, from the staged rows and the CRM's current leads. Reads the rows page by page: never the whole file at once. */
-  async computePreview(batchId: string, mapping: ColumnMapping, headers: readonly string[]): Promise<ImportPreview> {
+  async computePreview(batchId: string, mapping: ColumnMapping, headers: readonly string[], telecallers: TelecallerIndex): Promise<ImportPreview> {
     const column = taggingColumn(headers);
     const tally = column ? taggingTally(column) : null;
-    const p: ImportPreview = { totalRows: 0, eligibleRows: 0, invalidRows: 0, newLeads: 0, missingPhone: 0, missingOrderCount: 0, invalidOrderCount: 0, classification: { repeat: 0, loyal: 0, vip: 0, unclassified: 0 }, problems: [], tagging: null };
+    const statusCol = column ? null : statusHeader(headers);
+    const assignCol = assignmentHeader(headers);
+    const statusCounts = new Map<string, number>();
+    const badStatus = new Map<string, number>();
+    const telecallerCounts = new Map<string, number>();
+    const badAssignee = new Map<string, number>();
+    let statusInvalidRows = 0;
+    let assigneeInvalidRows = 0;
+    let unassigned = 0;
+    let existingInCrm = 0;
+    let repeatedInFile = 0;
+    const seenInFile = new Set<string>();
+    const p: ImportPreview = { totalRows: 0, eligibleRows: 0, invalidRows: 0, newLeads: 0, missingPhone: 0, missingOrderCount: 0, invalidOrderCount: 0, classification: { repeat: 0, loyal: 0, vip: 0, unclassified: 0 }, problems: [], tagging: null, statusColumn: { column: null, strict: false, counts: [], invalidRows: 0, invalidValues: [] }, assignmentColumn: { column: null, counts: [], unassigned: 0, invalidRows: 0, invalidValues: [] }, duplicates: { existingInCrm: 0, repeatedInFile: 0 } };
     let cursor = 0;
     for (;;) {
       const rows = await prisma.leadImportRow.findMany({ where: { batchId, id: { gt: cursor } }, orderBy: { id: "asc" }, take: PREVIEW_PAGE, select: { id: true, rowNumber: true, data: true } });
       if (rows.length === 0) break;
       cursor = rows[rows.length - 1]!.id;
       const parsed = rows.map((r) => ({ r, c: readCustomer(r.data as Record<string, string>, mapping) }));
+      const importable: string[] = [];
       for (const { r, c } of parsed) {
         p.totalRows += 1;
         if (!c.mobile) p.missingPhone += 1;
-        const problem = rowProblem(c);
+        const extras = readRowExtras(r.data as Record<string, string>, telecallers);
+        // the status / assignment problems are counted for every row that has them, so the user sees them even on a row that is also invalid for another reason
+        if (extras.statusValue?.kind === "invalid") {
+          statusInvalidRows += 1;
+          badStatus.set(extras.statusValue.value, (badStatus.get(extras.statusValue.value) ?? 0) + 1);
+        }
+        if (extras.assigneeValue?.kind === "invalid") {
+          assigneeInvalidRows += 1;
+          badAssignee.set(extras.assigneeValue.value, (badAssignee.get(extras.assigneeValue.value) ?? 0) + 1);
+        }
+        const problem = rowProblem(c) ?? extras.problem;
         if (problem) {
           p.invalidRows += 1;
           if (p.problems.length < 20) p.problems.push({ row: r.rowNumber, reason: problem });
@@ -135,6 +168,19 @@ class LeadImportService {
         else if (c.orderCount.state === "invalid") p.invalidOrderCount += 1;
         p.eligibleRows += 1;
         p.newLeads += 1;
+        if (statusCol) {
+          const label = extras.status ?? "NEW";
+          statusCounts.set(label, (statusCounts.get(label) ?? 0) + 1);
+        }
+        if (assignCol) {
+          if (extras.assignee) telecallerCounts.set(extras.assignee.name, (telecallerCounts.get(extras.assignee.name) ?? 0) + 1);
+          else unassigned += 1;
+        }
+        if (c.normalizedMobile) {
+          if (seenInFile.has(c.normalizedMobile)) repeatedInFile += 1;
+          seenInFile.add(c.normalizedMobile);
+          importable.push(c.normalizedMobile);
+        }
         tally?.add((r.data as Record<string, string>)[column!]);
         const cls = classifyCustomer(c.orderCount.state === "ok" ? c.orderCount.value : null);
         if (cls === "REPEAT") p.classification.repeat += 1;
@@ -142,8 +188,12 @@ class LeadImportService {
         else if (cls === "VIP") p.classification.vip += 1;
         else p.classification.unclassified += 1;
       }
+      if (importable.length) existingInCrm += (await prisma.lead.findMany({ where: { normalizedMobile: { in: [...new Set(importable)] } }, select: { normalizedMobile: true }, distinct: ["normalizedMobile"] })).length;
     }
     p.tagging = tally?.summary() ?? null;
+    p.statusColumn = { column: column ?? statusCol, strict: Boolean(statusCol), counts: [...statusCounts].map(([status, count]) => ({ status, count })).sort((a, b) => b.count - a.count || a.status.localeCompare(b.status)), invalidRows: statusInvalidRows, invalidValues: top(badStatus) };
+    p.assignmentColumn = { column: assignCol, counts: [...telecallerCounts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)), unassigned, invalidRows: assigneeInvalidRows, invalidValues: top(badAssignee) };
+    p.duplicates = { existingInCrm, repeatedInFile };
     return p;
   }
 
@@ -166,7 +216,7 @@ class LeadImportService {
       if (input.segmentId) await segmentService.requireUsable(input.segmentId);
       await prisma.leadImportBatch.update({ where: { id: batchId }, data: { segmentId: input.segmentId } });
     }
-    return { batchId, mapping, preview: await this.computePreview(batchId, mapping, stored.headers) };
+    return { batchId, mapping, preview: await this.computePreview(batchId, mapping, stored.headers, await loadImportTelecallers(user)) };
   }
 
   // ---------------------------------------------------------------------------------------------- 3. start & progress

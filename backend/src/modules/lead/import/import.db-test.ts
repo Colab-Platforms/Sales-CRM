@@ -600,12 +600,23 @@ describe("lead status from the Tagging column", () => {
     assert.deepEqual([after.workingStatus, after.updatedAt.getTime()], ["INTERESTED", before.updatedAt.getTime()]);
   });
 
-  it("a file without a Tagging column works as before", async () => {
-    const up = await upload("admin", await xlsx(["Name", "Mobile", "Feedback", "Status"], [["Plain Lead", phone(820), "Interested", "Busy"]]), "plain.xlsx");
+  it("a file without a Tagging column and without a Status column works as before (default status, no tagging summary)", async () => {
+    const up = await upload("admin", await xlsx(["Name", "Mobile", "Feedback"], [["Plain Lead", phone(820), "Interested"]]), "plain.xlsx");
     assert.equal(up.json.data.preview.tagging, null);
     await api("admin", "POST", `/lead/leads/import/${up.json.data.batchId}/start`, {});
     const p = await finish("admin", up.json.data.batchId);
     assert.deepEqual([p.status, p.tagging], ["COMMITTED", null]);
     assert.equal((await prisma.lead.findFirst({ where: { importBatchId: up.json.data.batchId } }))!.workingStatus, "NEW");
   });
+
+  // This used to be asserted as "stays NEW": a Status column was ignored, which is the defect this change fixes (the distributor's sheet has a Status column, not Tagging).
+  it("a file with a Status column (and no Tagging column) now takes the lead status from it", async () => {
+    const up = await upload("admin", await xlsx(["Name", "Mobile", "Feedback", "Status"], [["Plain Lead", phone(821), "Interested", "Busy"]]), "status.xlsx");
+    assert.equal(up.json.data.preview.tagging, null);
+    await api("admin", "POST", `/lead/leads/import/${up.json.data.batchId}/start`, {});
+    const p = await finish("admin", up.json.data.batchId);
+    assert.deepEqual([p.status, p.tagging], ["COMMITTED", null]);
+    assert.equal((await prisma.lead.findFirst({ where: { importBatchId: up.json.data.batchId } }))!.workingStatus, "BUSY");
+  });
+
 });

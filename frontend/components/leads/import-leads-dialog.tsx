@@ -89,6 +89,56 @@ export function TaggingBreakdown({ tagging, done = false }: { tagging: ImportTag
   );
 }
 
+/** The Status and Assignment columns of a lead sheet: leads per status, per telecaller, the unassigned ones, and the values that stop a row from being imported. */
+export function StatusAssignmentPreview({ preview }: { preview: FileImportPreview }) {
+  const status = preview.statusColumn;
+  const assign = preview.assignmentColumn;
+  const dup = preview.duplicates;
+  const showStatus = Boolean(status?.strict);
+  const showAssign = Boolean(assign?.column);
+  if (!showStatus && !showAssign && !(dup && (dup.existingInCrm > 0 || dup.repeatedInFile > 0))) return null;
+  return (
+    <div className="space-y-3 text-sm" data-testid="import-status-assignment">
+      {showStatus && status ? (
+        <div className="space-y-1">
+          <p>Lead status from the <span className="font-semibold">{status.column}</span> column (a blank status is {statusLabel("NEW")})</p>
+          <ul className="flex flex-wrap gap-2 text-xs" aria-label="Leads per status">
+            {status.counts.map((s) => (
+              <li key={s.status} className="rounded border border-border px-2 py-0.5">{statusLabel(s.status)}: <span className="font-semibold tabular-nums">{n(s.count)}</span></li>
+            ))}
+          </ul>
+          {status.invalidRows > 0 ? (
+            <p role="alert" className="text-xs text-destructive" data-testid="import-status-invalid">
+              {n(status.invalidRows)} row(s) have a status that is not a lead status and will NOT be imported: {status.invalidValues.map((v) => `"${v.value}" (${n(v.count)})`).join(", ")}. Fix them in the file and import again.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {showAssign && assign ? (
+        <div className="space-y-1">
+          <p>Telecaller from the <span className="font-semibold">{assign.column}</span> column</p>
+          <ul className="flex flex-wrap gap-2 text-xs" aria-label="Leads per telecaller">
+            {assign.counts.map((c) => (
+              <li key={c.name} className="rounded border border-border px-2 py-0.5">{c.name}: <span className="font-semibold tabular-nums">{n(c.count)}</span></li>
+            ))}
+            <li className="rounded border border-border px-2 py-0.5">Without a telecaller: <span className="font-semibold tabular-nums">{n(assign.unassigned)}</span></li>
+          </ul>
+          {assign.invalidRows > 0 ? (
+            <p role="alert" className="text-xs text-destructive" data-testid="import-assignment-invalid">
+              Warning: {n(assign.invalidRows)} row(s) name someone who is not an active telecaller you can assign to. They WILL be imported, unassigned, with their own status: {assign.invalidValues.map((v) => `"${v.value}" (${n(v.count)})`).join(", ")}.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {dup && (dup.existingInCrm > 0 || dup.repeatedInFile > 0) ? (
+        <p className="text-xs text-muted-foreground" data-testid="import-duplicates">
+          Duplicates (information only, each row is still imported as its own lead): {n(dup.existingInCrm)} number(s) already in the CRM, {n(dup.repeatedInFile)} repeated inside the file.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** The preview numbers a user checks before confirming. */
 export function PreviewSummary({ preview, segment }: { preview: FileImportPreview; segment: Segment | null }) {
   const rows: [string, number, string?][] = [
@@ -118,6 +168,7 @@ export function PreviewSummary({ preview, segment }: { preview: FileImportPrevie
         Customer type from order count: {n(preview.classification.repeat)} Repeat, {n(preview.classification.loyal)} Loyal, {n(preview.classification.vip)} VIP, {n(preview.classification.unclassified)} not classified.
       </p>
       {preview.tagging ? <TaggingBreakdown tagging={preview.tagging} /> : null}
+      <StatusAssignmentPreview preview={preview} />
       {preview.problems.length > 0 ? (
         <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer">First {preview.problems.length} invalid rows</summary>
