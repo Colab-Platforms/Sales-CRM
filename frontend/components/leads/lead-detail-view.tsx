@@ -37,6 +37,40 @@ import { LeadPreviousOrdersCard } from "@/components/abandonment/abandonment-cus
 import { getErrorMessage } from "@/lib/api-client/client";
 import { formatDateTime } from "@/lib/order-status";
 import { LEAD_PRIORITY_LABELS } from "@/lib/customer-status";
+import type { LplDetails } from "@/lib/api-client/types/lead.types";
+
+function ShopDetails({ details }: { details: LplDetails }) {
+  const fields = [
+    ["Submitted", details.timestamp],
+    ["Sheet status", details.status],
+    ["Shop name", details.shopName],
+    ["Shop kind", details.shopKind],
+    ["Mobile", details.mobile],
+    ["WhatsApp", details.whatsapp],
+    ["City", details.city],
+    ["State", details.state],
+    ["Monthly order amount", details.monthlyOrderAmount],
+    ["GST number", details.gstNumber],
+  ];
+  return (
+    <section className="sketch-panel space-y-3 bg-card p-4.5">
+      <h2 className="border-b border-ink-line-soft pb-2 font-heading text-sm font-extrabold">LPL shop details</h2>
+      <dl className="grid grid-cols-2 gap-3 text-xs">
+        {fields.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="break-words font-semibold">{value || "—"}</dd>
+          </div>
+        ))}
+      </dl>
+      {/^https?:\/\//i.test(details.photoLink) && (
+        <a className="inline-flex items-center gap-1 text-xs font-semibold text-primary underline" href={details.photoLink} target="_blank" rel="noopener noreferrer">
+          Open shop photo <ExternalLink className="size-3.5" />
+        </a>
+      )}
+    </section>
+  );
+}
 
 function BackLink({ from }: { from?: string | null }) {
   const router = useRouter();
@@ -293,6 +327,7 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
       <div className="grid grid-cols-1 items-start gap-5 @4xl:grid-cols-12">
         {/* Left Column (5 cols): Requirement Brief & Lead Info */}
         <div className="min-w-0 space-y-4 @4xl:col-span-4">
+          {lead.importData?.lpl && <ShopDetails details={lead.importData.lpl} />}
           <div className="sketch-panel space-y-3 bg-card p-4.5">
             <div className="flex items-center justify-between border-b border-ink-line-soft pb-2">
               <div className="flex items-center gap-2">

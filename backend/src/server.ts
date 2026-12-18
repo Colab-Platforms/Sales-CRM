@@ -24,6 +24,9 @@ import legalRoutes from "./modules/legal/legal.routes.js";
 import { agencyJsonErrorHandler, createAgencyRoutes } from "./modules/agency/agency.routes.js";
 import { createHrmsRouter } from "./modules/hrms/hrms.routes.js";
 import { resumeInterruptedImports } from "./modules/lead/import/import.runner.js";
+import { webhookPath } from "./modules/lead/lpl/lpl.google.js";
+import { googleLplWebhook } from "./modules/lead/lpl/lpl.routes.js";
+import { startLplSync } from "./modules/lead/lpl/lpl.sync.js";
 import { startLifecycleAutomationScheduler } from "./modules/whatsapp/whatsapp.automation.scheduler.js";
 import { startCampaignScheduler } from "./modules/whatsapp/whatsapp.campaign.scheduler.js";
 import { startReportAutomationScheduler } from "./modules/report-automation/report-automation.scheduler.js";
@@ -48,6 +51,7 @@ app.use(requestId);
 // A safe line for every failed, slow or abandoned request (no query, ids, headers or bodies) - see middlewares/requestLog.ts.
 const requestLog = createRequestLog();
 app.use(requestLog);
+app.post(webhookPath, googleLplWebhook);
 // Shopify signs the exact bytes it sends, so this route reads the raw body. It must stay ahead of the JSON parser
 // and the sanitizer, which would otherwise change what the signature is checked against.
 app.use("/api/webhooks/shopify", express.raw({ type: "*/*", limit: "5mb" }), shopifyWebhookRoutes);
@@ -107,6 +111,7 @@ const server = app.listen(PORT, () => {
     return;
   }
   startShopifyWebhookWorker();
+  startLplSync();
   startShopifyCatchUp();
   startShopifyCancelSync(); // Shopify cancellations -> CRM orders. On by default; SHOPIFY_CANCEL_SYNC_POLL_MINUTES=0 turns it off
   startWhatsAppWebhookWorker();

@@ -49,6 +49,34 @@ export interface SegmentTag {
   isActive: boolean;
 }
 
+export interface LplStatus {
+  enabled: boolean;
+  paused?: boolean;
+  live?: boolean;
+  lastSync?: string | null;
+  error?: string | null;
+  report?: {
+    created: number;
+    updated: number;
+    skipped: number;
+    issues: { row: number; reason: string }[];
+  } | null;
+}
+
+export interface LplDetails {
+  timestamp: string;
+  status?: string;
+  shopName: string;
+  shopKind: string;
+  mobile: string;
+  whatsapp: string;
+  state: string;
+  city: string;
+  monthlyOrderAmount: string;
+  photoLink: string;
+  gstNumber: string;
+}
+
 export interface Lead {
   id: string;
   leadNumber: string;
@@ -67,6 +95,8 @@ export interface Lead {
   assignedManager: LeadUserRef | null;
   group: LeadGroupRef | null;
   importBatch: LeadImportBatchRef | null;
+  importData?: { lpl?: LplDetails } | null;
+  lplStatus?: string | null;
   calls: Call[];
   /** The lead's pending call back / follow up reminder - empty when none is scheduled. */
   tasks: LeadFollowUp[];

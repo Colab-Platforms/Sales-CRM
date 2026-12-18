@@ -24,6 +24,8 @@ import { BulkDeleteLeadsDialog, type BulkDeleteMode } from "@/components/leads/b
 import { NativeSelect } from "@/components/ui/native-select";
 import { idFilterOf } from "@/lib/lead-filter";
 import { LeadColumnFilters } from "@/components/leads/lead-column-filters";
+import { LplSync } from "@/components/leads/lpl-sync";
+import { isDemoUser } from "@/lib/demo";
 
 export const PAGE_SIZES = [20, 50, 100] as const;
 const DEFAULT_PAGE_SIZE = 20;
@@ -106,6 +108,7 @@ function LeadsPageContent() {
         }
         actions={
           <>
+            {isAdmin && !isDemoUser(user) ? <LplSync /> : null}
             {isAdmin || isManager ? (
               <Button variant="outline" onClick={() => setImportOpen(true)}>
                 <Upload />
