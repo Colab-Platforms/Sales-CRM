@@ -23,10 +23,20 @@ import type {
   LeadAssignmentRecord,
   LeadListParams,
   LeadListResult,
+  LplStatus,
   UpdateLeadPayload,
 } from "../types/lead.types";
 
 export const leadApi = {
+  async lplStatus(): Promise<LplStatus> {
+    const res = await apiClient.get<ApiEnvelope<LplStatus>>("/lead/lpl");
+    return res.data.data;
+  },
+
+  async syncLpl(): Promise<void> {
+    await apiClient.post("/lead/lpl/sync", {}, { timeout: 120_000 });
+  },
+
   async listLeads(params: LeadListParams): Promise<LeadListResult> {
     const res = await apiClient.get<ApiEnvelope<LeadListResult>>("/lead/leads", { params });
     return res.data.data;

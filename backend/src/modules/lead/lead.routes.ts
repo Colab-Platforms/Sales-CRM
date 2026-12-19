@@ -19,6 +19,7 @@ import {
   getImportBatch,
 } from "./lead.controller.js";
 import { requireAuth, requireRole } from "@/middlewares/auth.js";
+import { lplAdmin } from "./lpl/lpl.routes.js";
 import { csvUpload, leadImportUpload } from "@/middlewares/upload.js";
 import { analyzeImportFile, getImportProgress, getImportReport, startImportFile, updateImportMapping } from "./import/import.controller.js";
 import { Role } from "../../../generated/prisma/enums.js";
@@ -26,6 +27,7 @@ import { Role } from "../../../generated/prisma/enums.js";
 const router = Router();
 
 router.use(requireAuth);
+router.use("/lpl", requireRole(Role.ADMIN), lplAdmin);
 
 router.get("/leads", requireRole(Role.ADMIN, Role.MANAGER, Role.SALESPERSON), listLeads);
 router.get("/leads/bucket/summary", requireRole(Role.MANAGER), getBucketSummary);

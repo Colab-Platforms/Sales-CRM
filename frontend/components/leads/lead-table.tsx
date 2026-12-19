@@ -476,6 +476,11 @@ export function LeadTable({
                         </span>
                       ) : null}
                     </div>
+                    {lead.lplStatus && (
+                      <p className="mt-1 max-w-56 whitespace-normal break-words text-xs text-muted-foreground">
+                        LPL · {lead.lplStatus}
+                      </p>
+                    )}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     {lead.priority}

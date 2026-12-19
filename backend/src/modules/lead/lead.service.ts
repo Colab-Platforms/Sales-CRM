@@ -71,7 +71,7 @@ interface ImportRowError {
 }
 
 const leadListInclude = {
-  source: { select: { id: true, name: true } },
+  source: { select: { id: true, name: true, code: true } },
   owner: { select: { id: true, name: true, username: true } },
   assignedManager: { select: { id: true, name: true, username: true } },
   group: { select: { id: true, name: true } },
@@ -150,7 +150,7 @@ class LeadService {
       prisma.lead.findMany({
         where,
         include: leadPageInclude,
-        omit: { importData: true }, // the raw row of the uploaded file: large, and no screen shows it
+        omit: { importData: true }, // Only the LPL disposition belongs on the list.
         // id breaks ties: rows created in one batch (an import chunk) share a created_at, and without a unique tie-break pages overlap or skip rows
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         skip,
@@ -159,8 +159,14 @@ class LeadService {
       prisma.lead.count({ where }),
     ]);
 
+    const sheetIds = data.filter(lead => lead.source?.code === "GOOGLE_SHEETS_LPL").map(lead => lead.id);
+    const dispositions = sheetIds.length
+      ? await prisma.$queryRaw<{ id: string; status: string | null }[]>`
+          SELECT id, import_data #>> '{lpl,status}' AS status FROM leads WHERE id = ANY(${sheetIds}::uuid[])`
+      : [];
+    const lplStatuses = new Map(dispositions.map(row => [row.id, row.status]));
     return {
-      data: data.map((lead) => this.presentForRole({ ...lead, calls: [] as never[] }, user.role)),
+      data: data.map((lead) => this.presentForRole({ ...lead, lplStatus: lplStatuses.get(lead.id), calls: [] as never[] }, user.role)),
       pagination: {
         page: query.page,
         limit: query.limit,
