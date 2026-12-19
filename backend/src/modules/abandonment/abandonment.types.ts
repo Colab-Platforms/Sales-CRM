@@ -212,7 +212,7 @@ export interface AbandonmentAssignPlanBody {
   abandonmentIds?: string[];
   filters?: ListAbandonmentsQuery;
   excludeIds?: string[];
-  mode: "ROUND_ROBIN" | "MANUAL";
+  mode: "ROUND_ROBIN" | "EQUAL" | "MANUAL";
   salespersonIds: string[];
   counts?: { salespersonId: string; count: number }[];
   expectedTotal?: number;

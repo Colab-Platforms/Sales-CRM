@@ -118,3 +118,81 @@ describe("Abandoned Leads - assign telecallers plan", () => {
     }
   });
 });
+
+describe("Abandoned Leads - Round Robin vs Equal vs Manual (one-time Assign Salesperson)", () => {
+  const sortedLeadIds = async (w: SeededWorld) => (await prisma.lead.findMany({ where: { leadNumber: { startsWith: prefix(w) } }, select: { id: true } })).map((l) => l.id).sort();
+  const ownersInOrder = async (leadIds: string[]) => {
+    const rows = await prisma.lead.findMany({ where: { id: { in: leadIds } }, select: { id: true, ownerId: true } });
+    const by = new Map(rows.map((r) => [r.id, r.ownerId]));
+    return leadIds.map((id) => by.get(id));
+  };
+
+  it("Round Robin deals in turn A B C A B C ...; the remainder goes to the first telecallers; Equal hands out blocks with the same counts", async () => {
+    const w = await seedRecordingWorld(prisma, { leads: 10, callsPerLead: 1, days: 3 });
+    try {
+      const [a, b, c] = await team(w, ["A", "B", "C"]);
+      const manager = as(w.manager);
+      const all = await ids(w);
+      const people = [a!.id, b!.id, c!.id];
+      const lead = await sortedLeadIds(w);
+      const preview = await service.planTelecallerAssignment(manager, { abandonmentIds: all, mode: "ROUND_ROBIN", salespersonIds: people, apply: false });
+      assert.deepEqual(preview.groups[0]!.distribution.map((d) => d.count), [4, 3, 3]);
+      await service.planTelecallerAssignment(manager, { abandonmentIds: all, mode: "ROUND_ROBIN", salespersonIds: people, apply: true });
+      assert.deepEqual(await ownersInOrder(lead), [0, 1, 2, 0, 1, 2, 0, 1, 2, 0].map((i) => people[i]), "sequential, in the order ticked");
+      assert.ok((await prisma.leadAssignment.findMany({ where: { leadId: { in: lead }, isCurrent: true } })).every((h) => h.assignmentType === "ROUND_ROBIN" && h.assignedById === w.manager.id));
+
+      // reassign the SAME (already assigned) leads with Equal: blocks 4 / 3 / 3 in order, previous assignments closed, one current row each
+      await service.planTelecallerAssignment(manager, { abandonmentIds: all, mode: "EQUAL", salespersonIds: people, apply: true });
+      assert.deepEqual(await ownersInOrder(lead), [0, 0, 0, 0, 1, 1, 1, 2, 2, 2].map((i) => people[i]));
+      assert.equal(await prisma.leadAssignment.count({ where: { leadId: { in: lead }, isCurrent: true } }), 10);
+      assert.ok((await prisma.leadAssignment.count({ where: { leadId: { in: lead }, isCurrent: false, unassignedAt: { not: null } } })) >= 6, "moved leads keep their closed history");
+      assert.ok((await prisma.activity.count({ where: { leadId: { in: lead }, type: "REASSIGNMENT" } })) >= 6);
+
+      // and Round Robin again over a different, reordered selection of telecallers reassigns once more
+      await service.planTelecallerAssignment(manager, { abandonmentIds: all, mode: "ROUND_ROBIN", salespersonIds: [c!.id, a!.id], apply: true });
+      assert.deepEqual(await ownersInOrder(lead), [0, 1, 0, 1, 0, 1, 0, 1, 0, 1].map((i) => [c!.id, a!.id][i]));
+      assert.equal(await prisma.leadAssignment.count({ where: { leadId: { in: lead }, isCurrent: true } }), 10, "exactly one current assignment per lead");
+    } finally {
+      await w.cleanup();
+    }
+  });
+
+  it("Round Robin over a big filtered selection (1,601 leads) runs as a chunked job: 534 / 534 / 533, still in turn", { timeout: 180_000 }, async () => {
+    const w = await seedRecordingWorld(prisma, { leads: 1601, callsPerLead: 1, days: 3 });
+    try {
+      const [a, b, c] = await team(w, ["A", "B", "C"]);
+      const manager = as(w.manager);
+      const people = [a!.id, b!.id, c!.id];
+      const started = await service.planTelecallerAssignment(manager, { filters: filters(), excludeIds: [], mode: "ROUND_ROBIN", salespersonIds: people, apply: true });
+      assert.ok("job" in started && started.job, "a big save is a background job");
+      await finish(manager, started);
+      const lead = await sortedLeadIds(w);
+      const owners = await ownersInOrder(lead);
+      assert.deepEqual(people.map((p) => owners.filter((o) => o === p).length), [534, 534, 533]);
+      assert.deepEqual(owners.slice(0, 6), [0, 1, 2, 0, 1, 2].map((i) => people[i]));
+      assert.equal(await prisma.leadAssignment.count({ where: { leadId: { in: lead }, isCurrent: true } }), 1601);
+    } finally {
+      await w.cleanup();
+    }
+  });
+
+  it("the same Round Robin request sent twice at once never doubles history or changes the result", async () => {
+    const w = await seedRecordingWorld(prisma, { leads: 40, callsPerLead: 1, days: 3 });
+    try {
+      const [a, b, c] = await team(w, ["A", "B", "C"]);
+      const manager = as(w.manager);
+      const all = await ids(w);
+      const people = [a!.id, b!.id, c!.id];
+      const body = { abandonmentIds: all, mode: "ROUND_ROBIN" as const, salespersonIds: people, apply: true };
+      const [r1, r2] = await Promise.all([service.planTelecallerAssignment(manager, body), service.planTelecallerAssignment(manager, body)]);
+      const assigned = [r1, r2].reduce((n, r) => n + ("assignedCount" in r ? (r.assignedCount ?? 0) : 0), 0);
+      assert.equal(assigned, 40, "each lead is assigned by exactly one of the two requests");
+      const lead = await sortedLeadIds(w);
+      const owners = await ownersInOrder(lead);
+      assert.deepEqual(people.map((p) => owners.filter((o) => o === p).length), [14, 13, 13]);
+      assert.equal(await prisma.leadAssignment.count({ where: { leadId: { in: lead } } }), 40, "no duplicate history rows");
+    } finally {
+      await w.cleanup();
+    }
+  });
+});
