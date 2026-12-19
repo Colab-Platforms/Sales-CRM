@@ -40,6 +40,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { AdminUser, HrUser, ManagerUser, SalespersonUser } from "@/lib/api-client/types/admin.types";
+import { useAuthStore } from "@/stores/auth-store";
 
 interface AccountFieldErrors {
   name?: string;
@@ -1237,7 +1238,7 @@ function ManagerRow({ manager, selection }: { manager: ManagerUser; selection: U
   );
 }
 
-export default function UsersPage() {
+function UsersAdminView() {
   const { data: managers, isPending, error } = useQuery(managersQueryOptions());
   const { data: salespersons, isPending: isSalespersonsPending, error: salespersonsError } = useQuery(
     adminSalespersonsQueryOptions(),
@@ -1540,4 +1541,14 @@ export default function UsersPage() {
       </Card>
     </div>
   );
+}
+
+// The Users screen manages Admin, Manager, HR and Salesperson accounts: Admin only (HR uses /dashboard/staff). The API already refuses everyone else, so this keeps the screen, its
+// admin buttons and its API calls away from other roles who type the URL - the same pattern as the Segments page. Gating here (not inside UsersAdminView) means a non-admin never
+// mounts the page, so it fires none of its queries.
+export default function UsersPage() {
+  const user = useAuthStore((s) => s.user);
+  if (!user) return null;
+  if (user.role !== "ADMIN") return <p className="text-sm text-muted-foreground">Only an Admin can manage users.</p>;
+  return <UsersAdminView />;
 }

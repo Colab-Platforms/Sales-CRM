@@ -51,7 +51,7 @@ export function ChangeFlavourButton({ order }: { order: Pick<OrderDetail, "id" |
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Change flavour - {order.orderNumber}</DialogTitle>
-            <DialogDescription>Switch a line to another flavour of the same product. The price the customer agreed stays exactly as it is, even if the new flavour's catalogue price differs. The order total does not change; Shopify is updated too.</DialogDescription>
+            <DialogDescription>Switch a line to another flavour of the same product. The price the customer agreed stays exactly as it is, even if the new flavour&apos;s catalogue price differs. The order total does not change; Shopify is updated too.</DialogDescription>
           </DialogHeader>
           {listing.isLoading ? <p className="text-sm text-muted-foreground">Loading flavours…</p> : null}
           {listing.error ? <p role="alert" className="text-sm text-destructive">{getErrorMessage(listing.error, "Could not load the flavours.")}</p> : null}

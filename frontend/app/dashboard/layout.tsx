@@ -12,8 +12,9 @@ import { useAuthStore } from "@/stores/auth-store";
 import { DemoBanner } from "@/components/demo/demo-bar";
 import { DemoUnavailable } from "@/components/demo/demo-unavailable";
 import { isDemoPathAvailable, isDemoUser } from "@/lib/demo";
-import { NAV_BY_ROLE } from "@/components/app-sidebar";
+import { HOME_BY_ROLE, NAV_BY_ROLE } from "@/components/app-sidebar";
 import { isPathBlocked } from "@/lib/module-access";
+import { isPathAllowedForRole } from "@/lib/route-access";
 
 function DashboardShell({ children }: { children: ReactNode }) {
   const user = useAuthStore((s) => s.user);
@@ -21,10 +22,13 @@ function DashboardShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   // A module this user is restricted from: its URL (typed, bookmarked or linked) sends them to the dashboard. The server refuses the module's API as well.
   const blocked = isPathBlocked(pathname, user?.blockedModules);
+  // A page this ROLE does not use (lib/route-access.ts): the sidebar hides its link, and a typed or bookmarked URL is sent to the role's home page instead of opening the page shell.
+  const roleDenied = user ? !isPathAllowedForRole(user.role, pathname) : false;
+  const redirectTo = (roleDenied && user ? HOME_BY_ROLE[user.role] : undefined) ?? "/dashboard";
   useEffect(() => {
-    if (blocked) router.replace("/dashboard");
-  }, [blocked, router]);
-  if (!user || blocked) return null;
+    if (blocked || roleDenied) router.replace(redirectTo);
+  }, [blocked, roleDenied, redirectTo, router]);
+  if (!user || blocked || roleDenied) return null;
   // A DEMO session: banner on every page, the demo role switcher in the header, and none of the real-time pieces (reminder pop-ups, shift stream) that talk to live services.
   const demo = isDemoUser(user);
 

@@ -1,0 +1,36 @@
+# Isolated test database for e2e and the backend DB tests. Throwaway: data lives in memory and is gone on `down`.
+#   docker compose up -d --wait      (or: npm run stack:up)
+#   docker compose down              (or: npm run stack:down)
+#
+# The app talks to Postgres through the Neon websocket driver, so a websocket proxy sits in front of it. The proxy shares the database
+# container's network namespace and Postgres listens on 5544 INSIDE it, so the address the app uses (127.0.0.1:5544) is valid for the
+# proxy as well as for the host. No host networking needed: works the same on Windows, macOS and Linux.
+name: crm-e2e
+services:
+  db:
+    image: postgres:17
+    command: ["postgres", "-p", "5544"]
+    environment:
+      POSTGRES_DB: crm_iso
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "127.0.0.1:5544:5544" # Postgres
+      - "127.0.0.1:5545:5545" # websocket proxy (published here because it shares this container's network)
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ./db-init:/docker-entrypoint-initdb.d:ro # creates the "iso" role some db-tests connect as
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d crm_iso -p 5544"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  wsproxy:
+    image: ghcr.io/neondatabase/wsproxy:latest
+    network_mode: "service:db"
+    environment:
+      LISTEN_PORT: ":5545"
+      ALLOW_ADDR_REGEX: ".*"
+    depends_on:
+      db:
+        condition: service_healthy
