@@ -384,3 +384,13 @@ export interface AbandonmentAssignPlanResult {
   unchangedCount?: number;
   job?: import("./lead.types").AssignJobStatus;
 }
+
+/** The 24/7 telecaller pool (GET/PUT /abandonments/auto-assign/pool-config): new abandoned leads rotate through `members`, in this order. */
+export interface PoolAutoAssignConfig {
+  /** False until the database update that creates the pool tables has been applied. */
+  ready: boolean;
+  enabled: boolean;
+  enabledAt: string | null;
+  members: { userId: string; name: string; status: string; eligible: boolean }[];
+  nextUserId: string | null;
+}

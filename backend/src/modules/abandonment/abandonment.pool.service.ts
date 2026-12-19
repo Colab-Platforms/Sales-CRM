@@ -2,7 +2,9 @@ import { prisma } from "@/lib/prisma.js";
 import { logger } from "@/utils/logger.js";
 import { Role, UserStatus } from "../../../generated/prisma/enums.js";
 import LeadService from "../lead/lead.service.js";
-import { CANONICAL_POOL, simulateRoundRobin } from "./abandonment.pool.js";
+import { CANONICAL_POOL, nextPoolMember, simulateRoundRobin } from "./abandonment.pool.js";
+import { ApiError } from "@/utils/apiError.js";
+import STATUS_CODES from "@/utils/statusCodes.js";
 
 const leadService = new LeadService();
 const ASSIGN_TX = { timeout: 20_000, maxWait: 10_000 };
@@ -105,4 +107,57 @@ export async function sweepNewUnassigned(db: typeof prisma = prisma): Promise<As
   // a short grace so the sweep never races the webhook's own assignment of a lead that was only just saved
   const graceCutoff = new Date(Date.now() - 60_000);
   return assignUnassigned({ createdFrom: state.enabledAt, createdTo: graceCutoff, limit: 200 }, db);
+}
+
+// ---------- Admin configuration (the screen on the Abandoned Leads page) ----------
+// Saving the pool only writes the switch and the member list. It never assigns, moves or touches any existing lead; the persisted cursor (last_assigned_user_id) is kept, so the rotation continues where it was.
+
+export interface PoolConfigView {
+  /** False when the migration has not been applied: nothing can be configured or assigned yet. */
+  ready: boolean;
+  enabled: boolean;
+  enabledAt: string | null;
+  members: { userId: string; name: string; status: string; eligible: boolean }[];
+  /** Who receives the next new abandoned lead (null when off or nobody is eligible). */
+  nextUserId: string | null;
+}
+
+export async function getPoolConfig(db: typeof prisma = prisma): Promise<PoolConfigView> {
+  if (!(await poolTablesExist(db))) return { ready: false, enabled: false, enabledAt: null, members: [], nextUserId: null };
+  const [state, members] = await Promise.all([db.abandonedPoolState.findFirst({ orderBy: { id: "asc" } }), db.abandonedPoolMember.findMany({ orderBy: [{ position: "asc" }, { id: "asc" }] })]);
+  const users = await db.user.findMany({ where: { id: { in: members.map((m) => m.userId) } }, select: { id: true, name: true, role: true, status: true } });
+  const byId = new Map(users.map((u) => [u.id, u]));
+  const view = members.map((m) => {
+    const u = byId.get(m.userId);
+    return { userId: m.userId, name: u?.name.trim() ?? "Unknown user", status: u?.status ?? "MISSING", eligible: Boolean(u && u.role === Role.SALESPERSON && u.status === UserStatus.ACTIVE) };
+  });
+  const eligible = view.filter((m) => m.eligible).map((m) => ({ id: m.userId }));
+  const next = state?.enabled ? nextPoolMember(eligible, state.lastAssignedUserId) : null;
+  return { ready: true, enabled: Boolean(state?.enabled), enabledAt: state?.enabledAt?.toISOString() ?? null, members: view, nextUserId: next?.id ?? null };
+}
+
+/** Admin only. `userIds` (when given) REPLACES the member list, in that order; omitted keeps it (so switching off and on again reuses the selection). */
+export async function setPoolConfig(actor: { id: string; role: string }, body: { enabled: boolean; userIds?: string[] }, db: typeof prisma = prisma): Promise<PoolConfigView> {
+  if (actor.role !== Role.ADMIN) throw new ApiError("Only an admin can change the automatic assignment pool", STATUS_CODES.FORBIDDEN);
+  if (!(await poolTablesExist(db))) throw new ApiError("Automatic assignment is not installed on this server yet (a database update is pending).", STATUS_CODES.CONFLICT);
+  const userIds = body.userIds ? [...new Set(body.userIds)] : undefined;
+  if (userIds) {
+    const users = await db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, role: true, status: true } });
+    const ok = new Set(users.filter((u) => u.role === Role.SALESPERSON && u.status === UserStatus.ACTIVE).map((u) => u.id));
+    if (userIds.some((id) => !ok.has(id))) throw new ApiError("Only active telecallers can be in the pool", STATUS_CODES.BAD_REQUEST);
+  }
+  await db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('abandoned_pool_configure'))`;
+    let state = await tx.abandonedPoolState.findFirst({ orderBy: { id: "asc" } });
+    // lock the state row like every assignment does, so a save never lands in the middle of one
+    if (state) await tx.$queryRaw`SELECT id FROM abandoned_pool_state WHERE id = ${state.id}::uuid FOR UPDATE`;
+    if (userIds) {
+      await tx.abandonedPoolMember.deleteMany({});
+      if (userIds.length > 0) await tx.abandonedPoolMember.createMany({ data: userIds.map((userId, position) => ({ userId, position })) });
+    }
+    if (body.enabled && (await tx.abandonedPoolMember.count()) === 0) throw new ApiError("Select at least one telecaller to turn automatic assignment on", STATUS_CODES.BAD_REQUEST);
+    if (state) state = await tx.abandonedPoolState.update({ where: { id: state.id }, data: { enabled: body.enabled, enabledAt: body.enabled ? (state.enabled ? state.enabledAt : new Date()) : state.enabledAt } });
+    else await tx.abandonedPoolState.create({ data: { enabled: body.enabled, enabledAt: body.enabled ? new Date() : null } });
+  }, ASSIGN_TX);
+  return getPoolConfig(db);
 }

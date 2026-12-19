@@ -18,6 +18,7 @@ import type {
   IngestionReconcileResult,
   IngestionStatus,
   ManagerAutoAssignConfig,
+  PoolAutoAssignConfig,
   OrderPrefill,
   RedistributeAbsentResult,
   TelecallerSummary,
@@ -119,6 +120,17 @@ export const abandonmentApi = {
 
   async bulkUpdateLeadStatus(payload: BulkUpdateLeadStatusPayload): Promise<{ updatedCount: number }> {
     const res = await apiClient.post<ApiEnvelope<{ updatedCount: number }>>("/abandonments/bulk/update-lead-status", payload);
+    return res.data.data;
+  },
+
+  async getPoolAutoAssignConfig(): Promise<PoolAutoAssignConfig> {
+    const res = await apiClient.get<ApiEnvelope<PoolAutoAssignConfig>>("/abandonments/auto-assign/pool-config");
+    return res.data.data;
+  },
+
+  /** `userIds` replaces the pool (in rotation order); omitted keeps it (a plain "turn off"). */
+  async setPoolAutoAssignConfig(enabled: boolean, userIds?: string[]): Promise<PoolAutoAssignConfig> {
+    const res = await apiClient.put<ApiEnvelope<PoolAutoAssignConfig>>("/abandonments/auto-assign/pool-config", { enabled, userIds });
     return res.data.data;
   },
 

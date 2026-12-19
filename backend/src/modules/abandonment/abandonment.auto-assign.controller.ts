@@ -3,7 +3,8 @@ import { sendResponse } from "@/utils/responseUtils.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
 import type { AuthRequest } from "@/middlewares/auth.js";
 import AbandonmentAutoAssignService from "./abandonment.auto-assign.service.js";
-import { validateSetAutoAssignEnabled, validateSetManagerAutoAssignConfig } from "./abandonment.auto-assign.validators.js";
+import { getPoolConfig, setPoolConfig } from "./abandonment.pool.service.js";
+import { validateSetAutoAssignEnabled, validateSetManagerAutoAssignConfig, validateSetPoolConfig } from "./abandonment.auto-assign.validators.js";
 
 const service = new AbandonmentAutoAssignService();
 
@@ -54,6 +55,25 @@ export const updateSalespersonAutoAssignConfig =async (req: AuthRequest, res: Re
     if (error) return void bad(res, error.message);
     const result = await service.setSalespersonConfig(req.user!.id, value.enabled);
     sendResponse(res, true, result, `Auto-assignment to your salespeople ${result.enabled ? "enabled" : "disabled"}.`, STATUS_CODES.OK);
+  } catch (error: any) {
+    fail(res, error);
+  }
+};
+
+export const getPoolAutoAssignConfig = async (_req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    sendResponse(res, true, await getPoolConfig(), "OK", STATUS_CODES.OK);
+  } catch (error: any) {
+    fail(res, error);
+  }
+};
+
+export const updatePoolAutoAssignConfig = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { error, value } = validateSetPoolConfig(req.body);
+    if (error) return void bad(res, error.message);
+    const result = await setPoolConfig(req.user!, value);
+    sendResponse(res, true, result, `Automatic telecaller assignment ${result.enabled ? "enabled" : "disabled"}.`, STATUS_CODES.OK);
   } catch (error: any) {
     fail(res, error);
   }
