@@ -56,3 +56,22 @@ describe("guards", () => {
     assert.throws(() => planGroup({ mode: "ROUND_ROBIN", salespersonIds: ["x"] }, []), /no leads/);
   });
 });
+
+describe("equal distribution (blocks)", () => {
+  const people = ["arun", "chetan", "yash"];
+  it("100 leads over 3: 34 / 33 / 33, handed out in blocks in order", () => {
+    const ids = leads(100);
+    const plan = planGroup({ mode: "EQUAL", salespersonIds: people }, ids);
+    assert.deepEqual(counts(plan, people), [34, 33, 33]);
+    assert.deepEqual(plan.map((p) => p.leadId), ids);
+    assert.deepEqual([plan[0]!.salespersonId, plan[33]!.salespersonId, plan[34]!.salespersonId, plan[66]!.salespersonId, plan[67]!.salespersonId, plan[99]!.salespersonId], ["arun", "arun", "chetan", "chetan", "yash", "yash"]);
+  });
+  it("7,277 leads over 3: 2,426 / 2,426 / 2,425; fewer leads than telecallers leaves some with 0; never loses a lead", () => {
+    assert.deepEqual(counts(planGroup({ mode: "EQUAL", salespersonIds: people }, leads(7277)), people), [2426, 2426, 2425]);
+    assert.deepEqual(counts(planGroup({ mode: "EQUAL", salespersonIds: people }, leads(2)), people), [1, 1, 0]);
+  });
+  it("round robin deals in turn (A B C A B C A), unlike the blocks of equal distribution", () => {
+    const plan = planGroup({ mode: "ROUND_ROBIN", salespersonIds: people }, leads(7));
+    assert.deepEqual(plan.map((p) => p.salespersonId), ["arun", "chetan", "yash", "arun", "chetan", "yash", "arun"]);
+  });
+});

@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 
-type Method = "ROUND_ROBIN" | "MANUAL";
+type Method = "EQUAL" | "ROUND_ROBIN" | "MANUAL";
 const n = (v: number) => v.toLocaleString("en-IN");
 
 /** Equal split of `total` over `k` people: the counts differ by at most one, the first (total mod k) people get the extra lead (7,277 over 3 = 2,426 / 2,426 / 2,425). */
@@ -48,7 +48,7 @@ export function AssignAbandonmentSalespersonDialog({
   const allTelecallers = useQuery({ ...assignableTelecallersQueryOptions(), enabled: open && direct });
   const { data: salespersons, isPending, error: loadError } = direct ? allTelecallers : managerTeam;
   const queryClient = useQueryClient();
-  const [method, setMethod] = useState<Method>("ROUND_ROBIN");
+  const [method, setMethod] = useState<Method>("EQUAL");
   const [chosen, setChosen] = useState<string[]>([]);
   const [counts, setCounts] = useState<Record<string, string>>({});
   const [review, setReview] = useState<AbandonmentAssignPlanResult | null>(null);
@@ -62,7 +62,7 @@ export function AssignAbandonmentSalespersonDialog({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setMethod("ROUND_ROBIN");
+      setMethod("EQUAL");
       setChosen([]);
       setCounts({});
       setReview(null);
@@ -163,16 +163,16 @@ export function AssignAbandonmentSalespersonDialog({
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-2.5" role="radiogroup" aria-label="Distribution">
-                {(["ROUND_ROBIN", "MANUAL"] as const).map((m) => (
+              <div className="grid grid-cols-3 gap-2.5" role="radiogroup" aria-label="Distribution">
+                {(["EQUAL", "ROUND_ROBIN", "MANUAL"] as const).map((m) => (
                   <label key={m} className="sketch-outline flex cursor-pointer items-center gap-2.5 px-3 py-2.5 text-sm font-medium has-checked:border-primary/60 has-checked:bg-primary/8">
                     <input type="radio" name="assign-mode" checked={method === m} disabled={busy} onChange={() => { setMethod(m); setReview(null); }} />
-                    {m === "ROUND_ROBIN" ? "Equal distribution" : "Manual distribution"}
+                    {m === "EQUAL" ? "Equal distribution" : m === "ROUND_ROBIN" ? "Round Robin" : "Manual distribution"}
                   </label>
                 ))}
               </div>
               <p className="text-xs text-muted-foreground" data-testid="mode-help">
-                {method === "MANUAL" ? "Tick the telecallers and enter how many leads each gets. The numbers must add up to the selected leads." : "Tick the telecallers. The leads are shared as evenly as possible; any remainder goes to the first telecallers ticked."}
+                {method === "MANUAL" ? "Tick the telecallers and enter how many leads each gets. The numbers must add up to the selected leads." : method === "ROUND_ROBIN" ? "Tick the telecallers. The leads are dealt one by one in turn (first, second, third, first, second ...), in the order ticked." : "Tick the telecallers. Each gets the same number of leads, in blocks; any remainder goes to the first telecallers ticked."}
               </p>
 
               {loadError ? <p className="text-sm text-destructive">{getErrorMessage(loadError, "Failed to load telecallers.")}</p> : null}
@@ -196,7 +196,7 @@ export function AssignAbandonmentSalespersonDialog({
                           <input type="checkbox" checked={on} disabled={busy} onChange={(e) => toggle(sp.id, e.target.checked)} />
                           <span className="flex-1">{sp.name}{sp.groupName ? ` — ${sp.groupName}` : ""}</span>
                         </label>
-                        {on && method === "ROUND_ROBIN" ? <span className="text-xs tabular-nums text-muted-foreground" data-testid="equal-count">{n(equal[idx] ?? 0)} lead(s)</span> : null}
+                        {on && method !== "MANUAL" ? <span className="text-xs tabular-nums text-muted-foreground" data-testid="equal-count">{method === "ROUND_ROBIN" ? `#${idx + 1} · ` : ""}{n(equal[idx] ?? 0)} lead(s)</span> : null}
                         {on && method === "MANUAL" ? (
                           <input
                             type="number"

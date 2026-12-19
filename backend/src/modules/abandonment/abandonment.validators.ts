@@ -105,7 +105,7 @@ const assignPlanSchema = z
     abandonmentIds: z.array(z.uuid()).min(1).max(50_000).optional(),
     filters: listQuerySchema.optional(),
     excludeIds: z.array(z.uuid()).max(5000).optional(),
-    mode: z.enum(["ROUND_ROBIN", "MANUAL"]),
+    mode: z.enum(["ROUND_ROBIN", "EQUAL", "MANUAL"]),
     salespersonIds: z.array(z.uuid()).min(1, "Choose at least one telecaller").max(100),
     counts: z.array(z.object({ salespersonId: z.uuid(), count: z.number().int().min(0) })).max(100).optional(),
     expectedTotal: z.number().int().min(0).optional(),
