@@ -15,6 +15,7 @@ export const abandonmentKeys = {
   orderPrefill: (id: string) => [...abandonmentKeys.all, "orderPrefill", id] as const,
   byLead: (leadId: string) => [...abandonmentKeys.all, "byLead", leadId] as const,
   managerAutoAssignConfig: () => [...abandonmentKeys.all, "autoAssign", "manager"] as const,
+  poolAutoAssignConfig: () => [...abandonmentKeys.all, "autoAssign", "pool"] as const,
   salespersonAutoAssignConfig: () => [...abandonmentKeys.all, "autoAssign", "salesperson"] as const,
 };
 
@@ -61,6 +62,10 @@ export function managerAutoAssignConfigQueryOptions() {
     queryFn: () => abandonmentApi.getManagerAutoAssignConfig(),
     staleTime: LIST_STALE_TIME_MS,
   });
+}
+
+export function poolAutoAssignConfigQueryOptions() {
+  return queryOptions({ queryKey: abandonmentKeys.poolAutoAssignConfig(), queryFn: () => abandonmentApi.getPoolAutoAssignConfig(), staleTime: 15 * 1000 });
 }
 
 export function salespersonAutoAssignConfigQueryOptions() {

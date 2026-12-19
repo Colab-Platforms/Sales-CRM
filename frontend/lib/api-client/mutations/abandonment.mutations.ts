@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { abandonmentApi } from "../endpoints/abandonment.api";
 import { abandonmentKeys } from "../queries/abandonment.queries";
 import type { IngestionReconcileResult } from "../types/abandonment.types";
-import type { AutoAssignConfig, BulkAssignManagerPayload, BulkAssignSalespersonPayload, BulkAssignSalespersonResult, BulkUpdateLeadStatusPayload, CreateRecoveryActionInput, ManagerAutoAssignConfig, RedistributeAbsentResult } from "../types/abandonment.types";
+import type { AutoAssignConfig, BulkAssignManagerPayload, BulkAssignSalespersonPayload, BulkAssignSalespersonResult, BulkUpdateLeadStatusPayload, CreateRecoveryActionInput, ManagerAutoAssignConfig, PoolAutoAssignConfig, RedistributeAbsentResult } from "../types/abandonment.types";
 
 export function useLogRecoveryActionMutation(abandonmentId: string) {
   const queryClient = useQueryClient();
@@ -66,6 +66,16 @@ export function useSetManagerAutoAssignMutation() {
     mutationFn: ({ enabled, managerIds }) => abandonmentApi.setManagerAutoAssignConfig(enabled, managerIds),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: abandonmentKeys.managerAutoAssignConfig() });
+    },
+  });
+}
+
+export function useSetPoolAutoAssignMutation() {
+  const queryClient = useQueryClient();
+  return useMutation<PoolAutoAssignConfig, unknown, { enabled: boolean; userIds?: string[] }>({
+    mutationFn: ({ enabled, userIds }) => abandonmentApi.setPoolAutoAssignConfig(enabled, userIds),
+    onSuccess: (data) => {
+      queryClient.setQueryData(abandonmentKeys.poolAutoAssignConfig(), data);
     },
   });
 }
