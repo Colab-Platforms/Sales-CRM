@@ -28,6 +28,11 @@ export function lplStatus(text: string): LeadWorkingStatus | null {
     case "notinterestedcallcut": return "NOT_INTERESTED";
     case "swithoff": return "SWITCHED_OFF";
     case "notreceiveincomingcall": return "NOT_REACHABLE";
+    // Spellings that appear in the live sheet.
+    case "catlogsend":
+    case "catlogsent":
+    case "cataloguesend":
+    case "catalogsended": return "CATALOG_SENT";
     default: return statusFromTag(text);
   }
 }

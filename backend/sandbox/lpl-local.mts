@@ -1,4 +1,4 @@
-/** Run with npm run lpl:local. --check exercises both imports and exits without starting the UI. */
+/** --check reads Google twice. --routing-check uses synthetic rows only, with no Google access. */
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { execFileSync, spawn } from "node:child_process";
@@ -11,6 +11,8 @@ import express from "express";
 import cors from "cors";
 
 const checkOnly = process.argv.includes("--check");
+const routingOnly = process.argv.includes("--routing-check");
+const demo = process.argv.includes("--demo");
 const host = "127.0.0.1";
 const webPort = 3102;
 const apiPort = 5102;
@@ -22,11 +24,13 @@ const empty = resolve("sandbox/mock/empty.env");
 Object.assign(process.env, {
   DOTENV_PATH: empty, DOTENV_CONFIG_PATH: empty, DOTENV_QUIET: "true",
   NODE_ENV: "test", LPL_LOCAL_DB: "true", LPL_SYNC_ENABLED: "true",
+  LPL_MANAGER_USERNAME: "", LPL_YASH_USERNAME: "", LPL_ARUN_USERNAME: "", LPL_CHETAN_USERNAME: "",
   DISABLE_BACKGROUND_JOBS: "true", PUBLIC_BACKEND_URL: "", RENDER_EXTERNAL_URL: "",
   DIRECT_URL: "", QUEUE_DATABASE_URL: "", FRONTEND_URL: web,
   JWT_SECRET: randomBytes(32).toString("hex"),
 });
 
+const demoPassword = randomBytes(6).toString("hex");
 const db = await PGlite.create();
 const socket = new PGLiteSocketServer({ db, host, port: 0 });
 await socket.start();
@@ -46,11 +50,18 @@ app.use(cors({ origin: web, credentials: true }));
 app.use(express.json());
 // The sandbox accepts only reads, local login and manual LPL sync.
 app.use((req, res, next) => {
-  if (req.method === "GET" || (req.method === "POST" && ["/api/auth/login", "/api/auth/refresh", "/api/auth/logout", "/api/lead/lpl/sync"].includes(req.path))) {
+  if (demo || req.method === "GET" || (req.method === "POST" && ["/api/auth/login", "/api/auth/refresh", "/api/auth/logout", "/api/lead/lpl/sync"].includes(req.path))) {
     next();
   } else {
     res.status(403).json({ message: "This action is disabled in the local LPL test." });
   }
+});
+// Demo only: run the 7 PM handoff as if the next 7 PM IST had arrived. Open it in the browser.
+app.get("/api/demo/handoff", async (_req, res) => {
+  if (!demo) return res.sendStatus(404);
+  const { handoffLpl, lplCutoff } = await import("../src/modules/lead/lpl/lpl.routing.js");
+  const moved = await handoffLpl(new Date(lplCutoff(new Date()).getTime() + 86_400_000));
+  res.json({ moved });
 });
 app.use("/api", routes);
 app.use(errorHandler);
@@ -73,9 +84,10 @@ async function verify(username: string, password: string) {
   assert.ok(report.created > 0, "LPL has no importable rows.");
   const first = await request("/lead/leads/" + leads.data[0].id);
   assert.ok(first.importData?.lpl?.timestamp && first.mobile);
-  assert.equal(first.workingStatus, lplStatus(first.importData.lpl.status) ?? "NEW");
+  const mapped = lplStatus(first.importData.lpl.status);
+  assert.equal(first.workingStatus, !mapped || mapped === "NEW" ? "ASSIGNED" : mapped);
   assert.equal(leads.data[0].lplStatus, first.importData.lpl.status);
-  const dispositions = await prisma.lead.count({ where: { workingStatus: { not: "NEW" } } });
+  const dispositions = await prisma.lead.count({ where: { workingStatus: { notIn: ["NEW", "ASSIGNED"] } } });
   const withStatus = await prisma.lead.count({ where: { importData: { path: ["lpl", "status"], not: "" } } });
   console.log("Sheet dispositions:", withStatus, "| Mapped to a non-new CRM status:", dispositions);
   console.log("Visible in Admin Leads:", report.created, "| Rows to check:", report.issues.length);
@@ -110,21 +122,105 @@ async function verifyEdits(sourceId: string) {
   console.log("Verified phone, disposition, cleared question and shop edits on the same local CRM lead.");
 }
 
+async function seedStaff() {
+  const passwordHash = demo ? await hashPassword(demoPassword) : undefined;
+  const create = (name: string, role: "SALESPERSON" | "MANAGER" = "SALESPERSON") =>
+    prisma.user.create({ data: { name, role, passwordHash, username: "test-" + name.split(" ")[0].toLowerCase() } });
+  return {
+    manager: await create("Aditya Tarkar", "MANAGER"), yash: await create("Yash"),
+    arun: await create("Arun Kumar"), chetan: await create("Chetan"),
+  };
+}
+
+async function verifyRouting({ manager, yash, arun, chetan }: Awaited<ReturnType<typeof seedStaff>>) {
+  const { handoffLpl, lplCutoff, lplProvider, lplWorkDay } = await import("../src/modules/lead/lpl/lpl.routing.js");
+  const { default: LeadService } = await import("../src/modules/lead/lead.service.js");
+  const service = new LeadService();
+  const source = await prisma.source.create({ data: { code: lplProvider, name: "Local LPL", type: "API" } });
+  const row = (cells: string[]) => ({ values: cells.map(formattedValue => ({ formattedValue })) });
+  const header = row(["Timestamp", "Name", "Shop Name", "Mobile", "WhatsApp", "Shop Kind", "State", "City", "Monthly Order Amount", "Status", "GST Number", "Question"]);
+  const names = ["Ringing", "Catalogue", "Blank", "Busy", "Manual", "Customer", "Sheet", "Override"];
+  const input = parseLplRows([header, ...names.map((name, i) => row([
+    "stamp-" + i, name, "", "987654321" + i, "", "", "", "", "", name === "Sheet" ? "Ringing" : "",
+  ]))], "local");
+  const sync = () => prisma.$transaction(tx => reconcileLpl(tx, source.id, input));
+  assert.equal((await sync()).created, names.length);
+  const read = async () => Object.fromEntries((await prisma.lead.findMany({
+    include: { assignments: { where: { isCurrent: true } } },
+  })).map(l => [l.firstName, l]));
+  const before = await read();
+  for (const name of names) {
+    assert.equal(before[name].ownerId, yash.id);
+    assert.equal(before[name].assignedManagerId, manager.id);
+    assert.equal(before[name].workingStatus, name === "Sheet" ? "RINGING" : "ASSIGNED");
+  }
+  await service.updateLead(yash, before.Ringing.id, { workingStatus: "RINGING" });
+  await service.updateLead(yash, before.Catalogue.id, { workingStatus: "CATALOG_SENT" });
+  await service.updateLead(yash, before.Busy.id, { workingStatus: "BUSY" });
+  await service.updateLead(manager, before.Override.id, { workingStatus: "RINGING" });
+  await prisma.lead.update({ where: { id: before.Customer.id }, data: { lifecycleStage: "CUSTOMER" } });
+  await prisma.$transaction(async tx => {
+    const lead = before.Manual;
+    await service.bulkAssignLeadsToSalesperson(tx, [{ lead, salesperson: arun, groupId: null }], manager.id, "MANUAL");
+    await service.bulkAssignLeadsToSalesperson(tx, [{ lead: { ...lead, ownerId: arun.id }, salesperson: yash, groupId: null }], manager.id, "MANUAL");
+  });
+  const handoffTime = new Date(lplCutoff(new Date()).getTime() + 86_400_000);
+  assert.equal(await handoffLpl(new Date(handoffTime.getTime() - 1)), 0);
+  await prisma.user.update({ where: { id: arun.id }, data: { status: "INACTIVE" } });
+  await assert.rejects(handoffLpl(handoffTime), /LPL_ARUN_USERNAME/);
+  assert.equal(await prisma.lead.count({ where: { ownerId: yash.id } }), names.length);
+  await prisma.user.update({ where: { id: arun.id }, data: { status: "ACTIVE" } });
+  assert.equal(await handoffLpl(handoffTime), 4);
+  assert.equal(await handoffLpl(handoffTime), 0);
+  assert.equal((await sync()).created, 0);
+  const after = await read();
+  for (const name of names) {
+    const expected = ["Ringing", "Catalogue", "Sheet"].includes(name) ? arun : name === "Blank" ? chetan : yash;
+    assert.equal(after[name].ownerId, expected.id, name);
+    assert.equal(after[name].assignedManagerId, manager.id);
+    assert.deepEqual(after[name].assignments.map(a => a.userId), [expected.id]);
+  }
+  assert.equal(after.Catalogue.workingStatus, "CATALOG_SENT");
+  assert.equal(after.Ringing.workingStatus, "RINGING");
+  assert.equal(after.Blank.bucketDoneAt, null);
+  assert.equal(after.Blank.bucketDate.getTime(), lplWorkDay(handoffTime).getTime());
+  console.log("Passed local LPL intake, 7 PM routing, overrides, repeat run and sync replay.");
+  await verifyEdits(source.id);
+}
+
+async function seedDemoLeads() {
+  const source = await prisma.source.create({ data: { code: "GOOGLE_SHEETS_LPL", name: "Local LPL", type: "API" } });
+  const header = ["Timestamp", "Name", "Shop Name", "Mobile", "WhatsApp", "Shop Kind", "State", "City", "Monthly Order Amount", "Status", "GST Number", "Question"];
+  const row = (cells: string[]) => ({ values: cells.map(formattedValue => ({ formattedValue })) });
+  const names = ["Demo One", "Demo Two", "Demo Three", "Demo Four", "Demo Five", "Demo Six"];
+  const rows = names.map((name, i) => row(["demo-" + i, name, "Shop " + i, "98765432" + String(10 + i), "", "Retail", "Goa", "Panaji", "", "", "", "Bulk prices?"]));
+  const report = await prisma.$transaction(tx => reconcileLpl(tx, source.id, parseLplRows([row(header), ...rows], "demo")));
+  console.log("Seeded", report.created, "demo leads, all assigned to Yash under Aditya Tarkar.");
+}
+
 async function run() {
   console.log("Preparing temporary local PostgreSQL…");
   const schema = execFileSync(process.execPath, [
     "node_modules/prisma/build/index.js", "migrate", "diff", "--from-empty", "--to-schema", "prisma/schema", "--script",
   ], { encoding: "utf8", maxBuffer: 8_000_000 });
   await db.exec(schema);
+  const staff = await seedStaff();
+  if (routingOnly) {
+    await verifyRouting(staff);
+    return;
+  }
   const username = "lpl-admin";
   const password = randomBytes(12).toString("hex");
   await prisma.user.create({ data: { name: "Local Admin", username, passwordHash: await hashPassword(password), role: "ADMIN" } });
   const server = app.listen(apiPort, host);
   try {
     await once(server, "listening");
-    await verify(username, password);
+    if (demo) await seedDemoLeads();
+    else await verify(username, password);
     if (checkOnly) return;
     console.log("Local CRM:", web + "/login", "\nUsername:", username, "\nTemporary password:", password);
+    if (demo) console.log("Staff logins (same password for all):", demoPassword, "\n  test-aditya (manager) | test-yash | test-arun | test-chetan",
+      "\nRun the 7 PM handoff by opening:", api + "/demo/handoff");
     console.log("Open Leads to inspect LPL. Ctrl+C stops the test and clears the temporary database.");
     // next build clears .next, so the preview needs its own project directory outside it.
     const preview = resolve("../frontend/.lpl-preview");
