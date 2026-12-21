@@ -85,7 +85,7 @@ export async function handoffLpl(now = new Date()) {
       JOIN lead_assignments a ON a.lead_id = l.id AND a.is_current AND a.user_id = l.owner_id
       WHERE l.source_id = ${source.id}::uuid AND l.owner_id = ${yash.id}::uuid
         AND l.assigned_manager_id = ${managerId}::uuid AND a.assigned_at < ${cutoff}
-        AND l.working_status IN ('NEW', 'ASSIGNED', 'RINGING', 'CATALOG_SENT')
+        AND l.working_status IN ('NEW', 'ASSIGNED', 'RINGING', 'CATALOG_SENT', 'BUSY')
         AND EXISTS (
           SELECT 1 FROM activities e WHERE e.lead_id = l.id AND e.reference_type = 'LeadAssignment'
             AND e.reference_id = a.id::text AND e.type = 'ASSIGNMENT' AND e.metadata->>'method' = 'LPL'

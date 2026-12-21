@@ -170,12 +170,12 @@ async function verifyRouting({ manager, yash, arun, chetan }: Awaited<ReturnType
   await assert.rejects(handoffLpl(handoffTime), /LPL_ARUN_USERNAME/);
   assert.equal(await prisma.lead.count({ where: { ownerId: yash.id } }), names.length);
   await prisma.user.update({ where: { id: arun.id }, data: { status: "ACTIVE" } });
-  assert.equal(await handoffLpl(handoffTime), 4);
+  assert.equal(await handoffLpl(handoffTime), 5);
   assert.equal(await handoffLpl(handoffTime), 0);
   assert.equal((await sync()).created, 0);
   const after = await read();
   for (const name of names) {
-    const expected = ["Ringing", "Catalogue", "Sheet"].includes(name) ? arun : name === "Blank" ? chetan : yash;
+    const expected = ["Ringing", "Catalogue", "Busy", "Sheet"].includes(name) ? arun : name === "Blank" ? chetan : yash;
     assert.equal(after[name].ownerId, expected.id, name);
     assert.equal(after[name].assignedManagerId, manager.id);
     assert.deepEqual(after[name].assignments.map(a => a.userId), [expected.id]);
