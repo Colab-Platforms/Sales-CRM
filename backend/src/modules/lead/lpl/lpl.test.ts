@@ -9,6 +9,7 @@ import { parseLplRows, type SheetRow } from "./lpl.rows.js";
 import { changedFields } from "./lpl.reconcile.js";
 import { lplEvents, saveSubmissions } from "./lpl.sync.js";
 import { googleLplWebhook } from "./lpl.routes.js";
+import { lplCutoff, lplWorkDay } from "./lpl.routing.js";
 
 const header = ["Timestamp", "Name", "Shop Name", "Mobile", "WhatsApp", "Shop Kind", "State", "City", "Monthly Order Amount", "Photo Link", "GST Number", "Question"];
 const entry = ["18/12/2026 12:30", "Asha K Singh", "Asha Store", "9876543210", "9123456789", "Retail", "Goa", "Panaji", "10k–20k", "Photo", "00123", "Bulk prices?"];
@@ -43,8 +44,9 @@ it("imports dispositions under current and older headings and preserves free tex
   }
   assert.equal(submission("Not answering").lead.workingStatus, "RINGING");
   assert.equal(submission("Call back after some time").lead.workingStatus, "CALL_BACK");
-  assert.equal(submission("Catlog send").lead.importData.lpl.status, "Catlog send");
-  assert.equal(submission("Catlog send").lead.workingStatus, "NEW");
+  assert.equal(submission("Catlog send").lead.workingStatus, "CATALOG_SENT");
+  assert.equal(submission("Free sample").lead.importData.lpl.status, "Free sample");
+  assert.equal(submission("Free sample").lead.workingStatus, "NEW");
 });
 
 it("applies just the edited sheet fields and keeps one identity through phone changes", () => {
@@ -92,11 +94,27 @@ it("identifies the same submission across phone formatting, date formatting, and
   assert.equal(result.submissions[0]!.key, parseLplRows([row(header), {}, copy], "sheet").submissions[0]!.key);
 });
 
-it("writes leads and activities only for receipts won by this transaction, even on replay", async () => {
+it("hands off at 7 PM India time, when Yash's shift ends", () => {
+  // 19:00 IST is 13:30 UTC.
+  assert.equal(lplCutoff(new Date("2026-12-31T13:29:59.999Z")).toISOString(), "2026-12-30T13:30:00.000Z");
+  assert.equal(lplCutoff(new Date("2026-12-31T13:30:00.000Z")).toISOString(), "2026-12-31T13:30:00.000Z");
+  // Just after midnight IST (18:30 UTC) the cutoff is still the previous evening.
+  assert.equal(lplCutoff(new Date("2026-12-31T18:30:00.000Z")).toISOString(), "2026-12-31T13:30:00.000Z");
+});
+
+it("treats leads arriving after 7 PM India time as the next work day", () => {
+  assert.equal(lplWorkDay(new Date("2026-12-31T13:29:59.999Z")).toISOString(), "2026-12-31T00:00:00.000Z");
+  assert.equal(lplWorkDay(new Date("2026-12-31T13:30:00.000Z")).toISOString(), "2027-01-01T00:00:00.000Z");
+  // 00:30 IST on 1 Jan is 19:00 UTC on 31 Dec: a new IST day, same work day.
+  assert.equal(lplWorkDay(new Date("2026-12-31T19:00:00.000Z")).toISOString(), "2027-01-01T00:00:00.000Z");
+});
+
+it("writes leads and assignments only for receipts won by this transaction, even on replay", async () => {
   const { submissions } = parseLplRows([row(header), ...Array.from({ length: 1000 }, (_, i) => row([String(i), ...entry.slice(1)]))], "sheet");
   const claimed = new Set([submissions[0]!.key]);
-  const created: { id: string; workingStatus: string }[] = [];
-  const activities: { leadId: string }[] = [];
+  const created: { id: string; workingStatus: string; assignedManagerId: string }[] = [];
+  const activities: { leadId: string; type: string }[] = [];
+  const assignments: { leadId: string; userId: string }[] = [];
   const tx = {
     webhookEvent: {
       createManyAndReturn({ data, skipDuplicates }: { data: { externalEventId: string }[]; skipDuplicates: boolean }) {
@@ -108,13 +126,23 @@ it("writes leads and activities only for receipts won by this transaction, even 
         });
       },
     },
-    lead: { createMany: ({ data }: { data: typeof created }) => created.push(...data) },
+    user: { findMany: () => [
+      { id: "manager", role: "MANAGER", username: process.env.LPL_MANAGER_USERNAME || "manager", name: "Aditya Tarkar" },
+      { id: "yash", role: "SALESPERSON", username: process.env.LPL_YASH_USERNAME || "agent", name: "Yash", groupMemberships: [] },
+    ] },
+    lead: { createMany: ({ data }: { data: typeof created }) => created.push(...data), updateMany: () => {} },
+    leadAssignment: { createMany: ({ data }: { data: typeof assignments }) => assignments.push(...data), updateMany: () => {} },
     activity: { createMany: ({ data }: { data: typeof activities }) => activities.push(...data) },
   } as unknown as Db;
   assert.equal(await saveSubmissions(tx, "source", submissions), 999);
   assert.equal(await saveSubmissions(tx, "source", submissions), 0);
-  assert.ok(created.every(lead => lead.workingStatus === "NEW"));
-  assert.deepEqual(created.map(lead => lead.id), activities.map(activity => activity.leadId));
+  assert.ok(created.every(lead => lead.assignedManagerId === "manager"));
+  assert.ok(assignments.every(a => a.userId === "yash"));
+  const ids = created.map(lead => lead.id);
+  assert.deepEqual(ids, assignments.map(a => a.leadId));
+  for (const type of ["LEAD_CREATED", "ASSIGNMENT"]) {
+    assert.deepEqual(ids, activities.filter(a => a.type === type).map(a => a.leadId));
+  }
 });
 
 it("requires a current Drive channel, file resource and matching secret", () => {

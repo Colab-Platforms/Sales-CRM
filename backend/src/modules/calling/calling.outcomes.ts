@@ -5,6 +5,8 @@ import type { ApplicationStatus, LeadWorkingStatus } from "../../../generated/pr
 // e.g. BUSY and SWITCHED_OFF share the NOT_CONNECTED category but are different lead statuses.
 export const OUTCOME_LEAD_STATUS: Record<string, LeadWorkingStatus> = {
   RINGING_NO_ANSWER: "RINGING",
+  CATALOG_SENT: "CATALOG_SENT",
+  CATALOGUE_SENT: "CATALOG_SENT",
   BUSY: "BUSY",
   SWITCHED_OFF: "SWITCHED_OFF",
   NOT_REACHABLE: "NOT_REACHABLE",

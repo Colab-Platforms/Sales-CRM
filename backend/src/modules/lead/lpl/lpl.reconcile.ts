@@ -63,6 +63,8 @@ export async function applyChanges(tx: Db, changes: Change[]) {
     data: changes.map(({ id, patch }) => ({
       leadId: id,
       type: patch.workingStatus ? "STATUS_CHANGE" as const : "LEAD_UPDATED" as const,
+      // The handoff reads this marker: a status typed in the sheet counts as Yash's disposition.
+      ...(patch.workingStatus && { metadata: { source: "LPL_SHEET" } }),
       title: patch.workingStatus ? "LPL status changed to " + patch.workingStatus : "Lead updated from Google Sheets (LPL)",
     })),
   });

@@ -7,8 +7,9 @@ import { advisoryLock, type Db } from "../../integrations/integrations.common.js
 import { applyChanges, matchSubmissions } from "./lpl.reconcile.js";
 import { readLpl, spreadsheetId, watchFile, webhookPath, type Watch } from "./lpl.google.js";
 import { LplError, type Submission } from "./lpl.rows.js";
+import LeadService from "../lead.service.js";
+import { lplProvider as provider, lplTeam, lplWorkDay, startLplHandoff } from "./lpl.routing.js";
 
-const provider = "GOOGLE_SHEETS_LPL";
 const sourceKey = { code: provider };
 const hour = 60 * 60 * 1000;
 export const lplEvents = new EventEmitter().setMaxListeners(0);
@@ -60,12 +61,16 @@ export async function saveSubmissions(tx: Db, sourceId: string, rows: Submission
     leadNumber: generateLeadNumber() + "-" + index,
   }));
   if (!leads.length) return 0;
-  await tx.lead.createMany({ data: leads });
+  const { managerId, yash } = await lplTeam(tx);
+  await tx.lead.createMany({ data: leads.map(lead => ({ ...lead, assignedManagerId: managerId })) });
   await tx.activity.createMany({
     data: leads.map(lead => ({
       leadId: lead.id, type: "LEAD_CREATED" as const, title: "Lead imported from Google Sheets (LPL)",
     })),
   });
+  await new LeadService().bulkAssignLeadsToSalesperson(tx, leads.map(lead => ({
+    lead: { ...lead, ownerId: null }, salesperson: yash, groupId: yash.groupId,
+  })), null, "LPL", new Date(), lplWorkDay(new Date()));
   return leads.length;
 }
 
@@ -161,7 +166,8 @@ export function queueLplSync(delay = 1500) {
 }
 
 export function startLplSync() {
-  if (!enabled()) return;
+  if (!enabled() || process.env.DISABLE_BACKGROUND_JOBS === "true") return;
+  startLplHandoff(() => lplEvents.emit("refresh"));
   queueLplSync(0);
   setInterval(() => queueLplSync(0), 6 * hour).unref();
 }

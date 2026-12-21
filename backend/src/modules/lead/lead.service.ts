@@ -693,13 +693,14 @@ class LeadService {
   }
 
   // Same batching strategy as bulkAssignLeadsToManager, for Manager -> Salesperson assignment.
-  private async bulkAssignLeadsToSalesperson(
+  async bulkAssignLeadsToSalesperson(
     tx: TxClient,
-    assignments: { lead: Lead; salesperson: User; groupId: string | null }[],
+    assignments: { lead: Pick<Lead, "id" | "ownerId" | "workingStatus">; salesperson: Pick<User, "id" | "name">; groupId: string | null }[],
     assignedById: string | null,
-    method: typeof AssignmentType.MANUAL | typeof AssignmentType.ROUND_ROBIN,
+    method: typeof AssignmentType.MANUAL | typeof AssignmentType.ROUND_ROBIN | "LPL",
+    now = new Date(),
+    bucketDate = bucketToday(now),
   ): Promise<void> {
-    const now = new Date();
     const leadIds = assignments.map((a) => a.lead.id);
 
     await tx.leadAssignment.updateMany({
@@ -725,7 +726,7 @@ class LeadService {
         leadId: lead.id,
         userId: salesperson.id,
         groupId,
-        assignmentType: isReassignment ? AssignmentType.REASSIGNMENT : method,
+        assignmentType: isReassignment ? AssignmentType.REASSIGNMENT : method === "LPL" ? AssignmentType.MANUAL : method,
         assignedById,
         assignedAt: now,
         isCurrent: true,
@@ -736,13 +737,14 @@ class LeadService {
         type: isReassignment ? ActivityType.REASSIGNMENT : ActivityType.ASSIGNMENT,
         referenceType: "LeadAssignment",
         referenceId: assignmentId,
+        ...(method === "LPL" && { metadata: { method, workingStatus: lead.workingStatus } }),
         title: `${isReassignment ? "Reassigned" : "Assigned"} to salesperson ${salesperson.name}`,
         description: `Method: ${method}`,
       });
     }
 
     for (const [salespersonId, { ids, groupId }] of bySalesperson) {
-      await tx.lead.updateMany({ where: { id: { in: ids } }, data: { ownerId: salespersonId, groupId, bucketDate: bucketToday(now), bucketDoneAt: null } });
+      await tx.lead.updateMany({ where: { id: { in: ids } }, data: { ownerId: salespersonId, groupId, bucketDate, bucketDoneAt: null } });
     }
     if (newLeadIds.length) {
       await tx.lead.updateMany({ where: { id: { in: newLeadIds } }, data: { workingStatus: "ASSIGNED" } });
