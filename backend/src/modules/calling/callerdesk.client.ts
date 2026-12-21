@@ -45,10 +45,13 @@ export async function triggerClickToCall(input: TriggerClickToCallInput): Promis
 
   if (!response.ok || (raw as { type?: string })?.type !== "success") {
     logger.error(`[callerdesk] click-to-call request failed status=${response.status}`, raw);
-    throw new ApiError(
-      (raw as { message?: string })?.message ?? "Failed to initiate call via CallerDesk",
-      STATUS_CODES.SERVER_ERROR,
-    );
+    // CallerDesk ANSWERED and refused the call (for example "Agent on break/Inactive. Call not allowed"): that is the caller's situation, not a server fault. It must reach the user as a 4xx with
+    // the provider's reason - a 500 is replaced by the generic "Something went wrong on the server" and the user never learns the agent has to be set active on CallerDesk.
+    const reason = (raw as { message?: unknown } | null)?.message;
+    if (response.status < 500 && typeof reason === "string" && reason.trim()) {
+      throw new ApiError(`The call was not placed: ${reason.trim().slice(0, 200)}`, STATUS_CODES.CONFLICT);
+    }
+    throw new ApiError("CallerDesk could not place the call right now. Please try again in a moment.", 502);
   }
 
   const campid = (raw as { campid?: string | number })?.campid;

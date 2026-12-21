@@ -30,3 +30,14 @@ export interface SetManagerAutoAssignConfigBody {
 }
 
 export const validateSetManagerAutoAssignConfig = (body: unknown) => validateSchema<SetManagerAutoAssignConfigBody>(setManagerConfigSchema, body);
+
+// The 24/7 telecaller pool: `userIds` replaces the member list (order = rotation order). Turning it on needs at least one telecaller (the service also checks the saved list).
+const setPoolConfigSchema = z.object({
+  enabled: z.boolean({ error: "enabled must be true or false" }),
+  userIds: z.array(z.string().uuid("userIds must be valid ids")).max(200).optional(),
+});
+export interface SetPoolConfigBody {
+  enabled: boolean;
+  userIds?: string[];
+}
+export const validateSetPoolConfig = (body: unknown) => validateSchema<SetPoolConfigBody>(setPoolConfigSchema, body);

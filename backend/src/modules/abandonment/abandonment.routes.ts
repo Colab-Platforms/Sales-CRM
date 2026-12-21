@@ -38,6 +38,8 @@ import {
 } from "./abandonment.controller.js";
 import {
   getManagerAutoAssignConfig,
+  getPoolAutoAssignConfig,
+  updatePoolAutoAssignConfig,
   getSalespersonAutoAssignConfig,
   redistributeAbsentLeads,
   updateManagerAutoAssignConfig,
@@ -70,6 +72,8 @@ router.post("/ingestion/reconcile", requireAuth, requireRole(Role.ADMIN), reconc
 router.get("/by-lead/:leadId", requireAuth, allRoles, getAbandonmentByLead);
 
 // Auto-assignment toggles - registered ahead of "/:id" so these paths aren't swallowed by it.
+router.get("/auto-assign/pool-config", requireAuth, requireRole(Role.ADMIN), getPoolAutoAssignConfig);
+router.put("/auto-assign/pool-config", requireAuth, requireRole(Role.ADMIN), updatePoolAutoAssignConfig);
 router.get("/auto-assign/manager-config", requireAuth, requireRole(Role.ADMIN), getManagerAutoAssignConfig);
 router.patch("/auto-assign/manager-config", requireAuth, requireRole(Role.ADMIN), updateManagerAutoAssignConfig);
 router.get("/auto-assign/salesperson-config", requireAuth, requireRole(Role.MANAGER), getSalespersonAutoAssignConfig);

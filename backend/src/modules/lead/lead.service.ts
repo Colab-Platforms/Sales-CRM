@@ -1037,7 +1037,7 @@ class LeadService {
     }
     if (plan.length > MAX_PLAN_LEADS) throw new ApiError(`At most ${MAX_PLAN_LEADS.toLocaleString("en-IN")} leads can be assigned at once. Narrow the selection.`, STATUS_CODES.BAD_REQUEST);
     if (!apply) return { applied: false as const, total: plan.length, groups: summaries };
-    const entries = plan.map((p) => ({ leadId: p.leadId, salespersonId: p.salespersonId, type: p.type === "MANUAL" ? AssignmentType.MANUAL : AssignmentType.ROUND_ROBIN }));
+    const entries = plan.map((p) => ({ leadId: p.leadId, salespersonId: p.salespersonId, type: p.type === "ROUND_ROBIN" ? AssignmentType.ROUND_ROBIN : AssignmentType.MANUAL }));
     if (entries.length > ASSIGN_SYNC_LIMIT) {
       if (hasRunningJob(user.id)) throw new ApiError("An assignment you started is still running. Wait for it to finish.", STATUS_CODES.CONFLICT);
       // big save: chunked background job (each chunk is its own transaction, locks its leads in id order); the page polls getAssignmentJob
@@ -1070,7 +1070,7 @@ class LeadService {
     if (plan.length > MAX_PLAN_LEADS) throw new ApiError(`At most ${MAX_PLAN_LEADS.toLocaleString("en-IN")} leads can be assigned at once. Narrow the selection.`, STATUS_CODES.BAD_REQUEST);
     const groups = [{ label: "Selection", total: ids.length, mode: group.mode, distribution: distribution(plan, group.salespersonIds).map((d) => ({ ...d, name: names.get(d.salespersonId) ?? "" })) }];
     if (!apply) return { applied: false as const, total: plan.length, groups };
-    const entries = plan.map((p) => ({ leadId: p.leadId, salespersonId: p.salespersonId, type: p.type === "MANUAL" ? AssignmentType.MANUAL : AssignmentType.ROUND_ROBIN }));
+    const entries = plan.map((p) => ({ leadId: p.leadId, salespersonId: p.salespersonId, type: p.type === "ROUND_ROBIN" ? AssignmentType.ROUND_ROBIN : AssignmentType.MANUAL }));
     if (entries.length > ASSIGN_SYNC_LIMIT) {
       if (hasRunningJob(user.id)) throw new ApiError("An assignment you started is still running. Wait for it to finish.", STATUS_CODES.CONFLICT);
       const job = startAssignJob(user.id, entries, (chunk) => this.bulkAssignPlanned(user, chunk, AssignmentType.MANUAL));

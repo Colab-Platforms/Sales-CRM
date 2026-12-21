@@ -3,9 +3,10 @@ import { roundRobinPlan } from "../abandonment/abandonment.assign-plan.js";
 // PLANNING of "Assign telecallers" on the Leads page: WHO gets WHICH lead, decided before anything is written, so the preview the user confirms is exactly what is saved.
 // Pure functions (no database). One GROUP is one pool of leads (a status category, or the leads the user ticked) with its own telecallers and its own mode.
 //   ROUND_ROBIN - the leads, in the order given, are dealt one by one across the telecallers, always starting with the first: 100 leads over 3 = 34 / 33 / 33.
+//   EQUAL       - the same counts as round robin (as even as possible, the first telecallers get the remainder), but handed out in BLOCKS: the first telecaller gets the first block of leads, and so on.
 //   MANUAL      - the user states how many leads each telecaller gets; the counts must add up to the pool exactly. The leads are handed out in order, telecaller by telecaller.
 
-export type PlanMode = "ROUND_ROBIN" | "MANUAL";
+export type PlanMode = "ROUND_ROBIN" | "EQUAL" | "MANUAL";
 export interface PlanGroupInput {
   label?: string;
   mode: PlanMode;
@@ -26,6 +27,15 @@ export function planGroup(group: PlanGroupInput, leadIds: string[]): PlannedLead
   if (people.length === 0) throw new AssignPlanError("Choose at least one telecaller");
   if (leadIds.length === 0) throw new AssignPlanError("There are no leads in this selection");
   if (group.mode === "ROUND_ROBIN") return roundRobinPlan(leadIds, people).map((p) => ({ ...p, type: "ROUND_ROBIN" as const }));
+
+  if (group.mode === "EQUAL") {
+    const base = Math.floor(leadIds.length / people.length);
+    const extra = leadIds.length % people.length;
+    const out: PlannedLead[] = [];
+    let at = 0;
+    for (const [i, salespersonId] of people.entries()) for (let n = base + (i < extra ? 1 : 0); n > 0; n--) out.push({ leadId: leadIds[at++]!, salespersonId, type: "EQUAL" });
+    return out;
+  }
 
   const wanted = new Map<string, number>();
   for (const c of group.counts ?? []) {

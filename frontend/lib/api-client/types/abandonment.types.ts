@@ -370,7 +370,7 @@ export interface IngestionReconcileResult {
 
 /** Assign telecallers to ticked leads (abandonmentIds) or to everything the list filters match (filters + the few un-ticked since). */
 export type AbandonmentAssignPlanPayload = ({ abandonmentIds: string[] } | { filters: Record<string, unknown>; excludeIds: string[] }) & {
-  mode: "ROUND_ROBIN" | "MANUAL";
+  mode: "ROUND_ROBIN" | "EQUAL" | "MANUAL";
   salespersonIds: string[];
   counts?: { salespersonId: string; count: number }[];
   expectedTotal?: number;
@@ -379,8 +379,18 @@ export type AbandonmentAssignPlanPayload = ({ abandonmentIds: string[] } | { fil
 export interface AbandonmentAssignPlanResult {
   applied: boolean;
   total: number;
-  groups: { label: string; total: number; mode: "ROUND_ROBIN" | "MANUAL"; distribution: { salespersonId: string; name: string; count: number }[] }[];
+  groups: { label: string; total: number; mode: "ROUND_ROBIN" | "EQUAL" | "MANUAL"; distribution: { salespersonId: string; name: string; count: number }[] }[];
   assignedCount?: number;
   unchangedCount?: number;
   job?: import("./lead.types").AssignJobStatus;
+}
+
+/** The 24/7 telecaller pool (GET/PUT /abandonments/auto-assign/pool-config): new abandoned leads rotate through `members`, in this order. */
+export interface PoolAutoAssignConfig {
+  /** False until the database update that creates the pool tables has been applied. */
+  ready: boolean;
+  enabled: boolean;
+  enabledAt: string | null;
+  members: { userId: string; name: string; status: string; eligible: boolean }[];
+  nextUserId: string | null;
 }

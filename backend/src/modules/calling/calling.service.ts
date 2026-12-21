@@ -4,7 +4,7 @@ import { ApiError } from "@/utils/apiError.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
 import { logger } from "@/utils/logger.js";
 import { triggerClickToCall } from "./callerdesk.client.js";
-import { ApplicationStatus, CallDirection, CallStatus, VirtualNumberStatus, ActivityType, Role, TaskType, WorkStatus } from "../../../generated/prisma/enums.js";
+import { ApplicationStatus, CallDirection, CallStatus, VirtualNumberStatus, ActivityType, Role, TaskType, WorkStatus, UserStatus } from "../../../generated/prisma/enums.js";
 import { OUTCOME_APPLICATION_STATUS, OUTCOME_LEAD_STATUS } from "./calling.outcomes.js";
 import { completePendingFollowUps, parseFollowUpAt, scheduleFollowUp } from "../tasks/tasks.followup.js";
 import { enqueueTranscription } from "./calling.transcription.js";
@@ -157,6 +157,11 @@ class CallingService {
     const agent = await prisma.user.findUnique({ where: { id: user.id } });
     if (!agent?.phone) {
       throw new ApiError("Your profile has no phone number configured", STATUS_CODES.BAD_REQUEST);
+    }
+
+    // An inactive user may keep reading their call history, but cannot start a call.
+    if (agent.status !== UserStatus.ACTIVE) {
+      throw new ApiError("Your account is not active, so you cannot place calls", STATUS_CODES.FORBIDDEN);
     }
 
     const virtualNumber = await prisma.virtualNumber.findUnique({ where: { id: virtualNumberId } });
