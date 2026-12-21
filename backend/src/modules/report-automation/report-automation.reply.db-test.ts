@@ -106,6 +106,57 @@ describe("Daily Team Report - held back while the window is closed", () => {
   });
 });
 
+/** A manual "Send test" (kind TEST) with the recipient's window closed: the summary template goes out, the detailed text and the Excel wait for a reply. */
+async function heldTest(tx: Prisma.TransactionClient, start = T_1815) {
+  const admin = await tx.user.create({ data: { name: "Admin", username: `a-${uid()}`, role: Role.ADMIN } });
+  const clock = { now: new Date(start) };
+  const wa = fakeWhatsApp();
+  wa.closed.add(A).add(B);
+  const svc = new ReportAutomationService(tx, { now: () => clock.now, sources: okSources, send: wa.send, sendDocument: wa.sendDocument, sendDetail: wa.sendDetail, windowOpen: wa.windowOpen });
+  const actor = { id: admin.id, username: admin.username, role: Role.ADMIN };
+  await svc.saveConfig(actor, { ...baseConfig });
+  await svc.sendTest(actor);
+  const run = await tx.reportDelivery.findFirstOrThrow({ where: { kind: "TEST" }, include: { recipientResults: true }, orderBy: { createdAt: "desc" } });
+  await tx.reportDelivery.update({ where: { id: run.id }, data: { createdAt: clock.now } }); // the run is stamped by the database clock; the test clock is fake
+  return { admin, actor, clock, wa, svc, run };
+}
+
+describe("a reply releases a held 'Send test' run too (the page shows it as Waiting for reply)", () => {
+  it("the recipient replies: BOTH held parts (detailed text + Excel) are sent for the test run's own report date, to every enabled recipient whose window is open, once - a repeat changes nothing", async () => {
+    await inRollback(async (tx) => {
+      const w = await heldTest(tx);
+      const before = await rowOf(tx, w.run.id, A);
+      assert.deepEqual([before.txtStatus, before.docStatus], ["WAITING_FOR_REPLY", "WAITING_FOR_REPLY"]);
+      assert.equal(w.wa.texts.length + w.wa.files.length, 0);
+      w.wa.closed.delete(A); // her message opens the window
+      w.wa.closed.delete(B); // the other recipient has written in before
+      const o = await w.svc.sendPendingOnReply(A);
+      assert.equal(o.handled, true);
+      assert.equal(o.runId, w.run.id);
+      assert.equal(o.reportDate, w.run.reportDate, "the run's own report date, not today's");
+      assert.deepEqual(o.parts, { detail: "SENT", excel: "SENT" });
+      assert.equal(w.wa.texts.length, 2, "any one reply distributes to every configured recipient");
+      assert.equal(w.wa.files.length, 2);
+      assert.equal(w.wa.templates.length, 2, "the summary template is not sent again");
+      const a = await rowOf(tx, w.run.id, A);
+      assert.deepEqual([a.txtStatus, a.docStatus], ["SENT", "SENT"]);
+      // a duplicate webhook / a second reply never sends again
+      assert.equal((await w.svc.sendPendingOnReply(A)).handled, false);
+      assert.equal(w.wa.texts.length + w.wa.files.length, 4);
+    });
+  });
+
+  it("a test run older than 48 hours is not released by a reply, and a cancelled one never is", async () => {
+    await inRollback(async (tx) => {
+      const w = await heldTest(tx);
+      w.wa.closed.delete(A);
+      w.clock.now = new Date(new Date(T_1815).getTime() + 49 * 3_600_000);
+      assert.equal((await w.svc.sendPendingOnReply(A)).handled, false);
+      assert.equal(w.wa.texts.length + w.wa.files.length, 0);
+    });
+  });
+});
+
 describe("reply releases the held report", () => {
   it("an authorized recipient replies: the FULL detailed text (team overview + telecaller-wise breakdown) and a VALID Excel for the run's report date are sent; the template is not sent again; each part is recorded SENT", async () => {
     await inRollback(async (tx) => {

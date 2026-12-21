@@ -531,7 +531,8 @@ class ReportAutomationService {
     await this.recordReply(phone, replyToProviderMessageId, inbound).catch((error) => logger.error("Report reply could not be recorded for live tracking", error instanceof Error ? (error.message.split("\n")[0] ?? "unknown error") : "unknown error"));
     await this.recoverStaleParts(contact);
     const since = new Date(now.getTime() - REPLY_LOOKBACK_MS);
-    const runWhere = { kind: "SCHEDULED" as const, status: { not: "CANCELLED" as const }, deletedAt: null, createdAt: { gte: since } };
+    // A "Send test" run (kind TEST) shows the same "waiting for the recipient's reply" state and promises the same release, so a reply releases it too. Only cancelled / deleted / expired runs are left out.
+    const runWhere = { kind: { in: ["SCHEDULED", "TEST"] as ("SCHEDULED" | "TEST")[] }, status: { not: "CANCELLED" as const }, deletedAt: null, createdAt: { gte: since } };
     const heldParts = ["WAITING_FOR_REPLY", "FAILED", "PENDING"] as const;
 
     // 1. WHICH summary is this a reply to? A reply that quotes one of our report messages (Meta's context.id = that message's id) names its run and therefore its exact report date. A message that quotes nothing
