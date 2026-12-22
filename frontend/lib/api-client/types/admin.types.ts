@@ -29,6 +29,22 @@ export interface SalespersonUser {
   role: "SALESPERSON";
   status: string;
   reportingManager: { id: string; name: string; username: string } | null;
+  /** Extra Admin Panel sections this telecaller holds (Team Lead access), by section key. */
+  sectionAccess?: string[];
+}
+
+/** One grantable Admin Panel section, as the server lists them. */
+export interface AccessSection {
+  key: string;
+  label: string;
+  description: string;
+  href: string;
+}
+
+export interface SalespersonAccess {
+  userId: string;
+  name: string;
+  sections: string[];
 }
 
 export interface CreateSalespersonPayload {

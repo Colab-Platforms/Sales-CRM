@@ -10,6 +10,8 @@ export interface CurrentUser {
   demo?: boolean;
   /** Modules this user may not use (per-user restriction set on the server; absent / empty for nearly everyone). */
   blockedModules?: string[];
+  /** Extra Admin Panel sections an Admin granted to this telecaller (Team Lead access); empty / absent for everyone else. The server enforces them on every request. */
+  sectionAccess?: string[];
 }
 
 export interface LoginPayload {

@@ -125,6 +125,10 @@ export const validateUpdateManagerSchema = (body: unknown) =>
 export const validateUpdateSalespersonSchema = (body: unknown) =>
   validateSchema<UpdateSalespersonBody>(updateSalespersonSchema, body);
 
+const sectionAccessSchema = z.object({ sections: z.array(z.string().trim().min(1).max(50)).max(50) }).strict();
+
+export const validateSectionAccessSchema = (body: unknown) => validateSchema<{ sections: string[] }>(sectionAccessSchema, body);
+
 export const validateCreateHrSchema = (body: unknown) => validateSchema<CreateHrBody>(createHrSchema, body);
 
 export const validateCreateAdminSchema = (body: unknown) => validateSchema<CreateAdminBody>(createAdminSchema, body);

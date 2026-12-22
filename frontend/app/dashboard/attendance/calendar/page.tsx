@@ -5,7 +5,7 @@ import { AttendanceCalendar } from "@/components/attendance/attendance-calendar"
 
 export default function AttendanceCalendarPage() {
   return (
-    <ReportAccess>
+    <ReportAccess section="attendance-calendar">
       {(role) => (
         <div className="space-y-5">
           <div>

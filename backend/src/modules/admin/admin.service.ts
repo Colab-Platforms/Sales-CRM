@@ -215,11 +215,12 @@ class AdminService {
   async listSalespersons() {
     const salespersons = await prisma.user.findMany({
       where: { role: Role.SALESPERSON, status: { not: UserStatus.DELETED } },
-      include: { reportingManager: { select: { id: true, name: true, username: true } } },
+      include: { reportingManager: { select: { id: true, name: true, username: true } }, sectionAccess: { select: { section: true } } },
       orderBy: { createdAt: "desc" },
     });
 
-    return salespersons.map((sp) => ({ ...toPublicUser(sp), reportingManager: sp.reportingManager }));
+    // sectionAccess: the extra Admin Panel sections this telecaller holds (Team Lead access), for the Users screen.
+    return salespersons.map((sp) => ({ ...toPublicUser(sp), reportingManager: sp.reportingManager, sectionAccess: sp.sectionAccess.map((a) => a.section).sort() }));
   }
 
   private async getSalespersonOrThrow(id: string) {

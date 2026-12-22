@@ -14,13 +14,15 @@ import { DemoUnavailable } from "@/components/demo/demo-unavailable";
 import { isDemoPathAvailable, isDemoUser } from "@/lib/demo";
 import { NAV_BY_ROLE } from "@/components/app-sidebar";
 import { isPathBlocked } from "@/lib/module-access";
+import { canOpenPath } from "@/lib/section-access";
 
 function DashboardShell({ children }: { children: ReactNode }) {
   const user = useAuthStore((s) => s.user);
   const pathname = usePathname();
   const router = useRouter();
   // A module this user is restricted from: its URL (typed, bookmarked or linked) sends them to the dashboard. The server refuses the module's API as well.
-  const blocked = isPathBlocked(pathname, user?.blockedModules);
+  // Team Lead access: a telecaller reaches an Admin section's page only when an Admin granted it (the server refuses the section's data otherwise).
+  const blocked = isPathBlocked(pathname, user?.blockedModules) || !canOpenPath(user, pathname);
   useEffect(() => {
     if (blocked) router.replace("/dashboard");
   }, [blocked, router]);

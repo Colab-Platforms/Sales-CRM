@@ -5,8 +5,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { BulkDeleteBar, DeleteUsersDialog, HeaderCheckbox, RowCheckbox, RowDeleteButton, type SelectableUser, type UserSelection } from "@/components/users/user-delete";
 import { toast } from "sonner";
-import { KeyRound, UserPlus, Users } from "lucide-react";
-import { adminsQueryOptions, adminSalespersonsQueryOptions, hrQueryOptions, managersQueryOptions } from "@/lib/api-client/queries/admin.queries";
+import { KeyRound, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { ManageAccessModalContent } from "@/components/users/manage-access-dialog";
+import { accessSectionsQueryOptions, adminsQueryOptions, adminSalespersonsQueryOptions, hrQueryOptions, managersQueryOptions } from "@/lib/api-client/queries/admin.queries";
 import {
   useCreateAdminMutation,
   useCreateHrMutation,
@@ -946,9 +947,13 @@ function EditSalespersonModalContent({
 function SalespersonRow({ salesperson, managers, selection }: { salesperson: SalespersonUser; managers: ManagerUser[]; selection: UserSelection }) {
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
+  const [isAccessDialogOpen, setIsAccessDialogOpen] = useState(false);
   const updateSalesperson = useUpdateSalespersonMutation();
   const resetSalespersonPassword = useResetSalespersonPasswordMutation();
   const isActive = salesperson.status === "ACTIVE";
+  const extraAccess = salesperson.sectionAccess ?? [];
+  const { data: accessCatalog } = useQuery(accessSectionsQueryOptions());
+  const accessLabel = (key: string) => accessCatalog?.find((a) => a.key === key)?.label ?? key;
 
   return (
     <>
@@ -963,10 +968,27 @@ function SalespersonRow({ salesperson, managers, selection }: { salesperson: Sal
         <TableCell>
           <Badge variant={isActive ? "default" : "secondary"}>{isActive ? "Active" : "Inactive"}</Badge>
         </TableCell>
+        <TableCell data-testid={`extra-access-${salesperson.id}`}>
+          {extraAccess.length === 0 ? (
+            <span className="text-muted-foreground">—</span>
+          ) : (
+            <div className="flex max-w-56 flex-wrap gap-1">
+              {extraAccess.map((key) => (
+                <Badge key={key} variant="secondary" className="text-[0.7rem]">
+                  {accessLabel(key)}
+                </Badge>
+              ))}
+            </div>
+          )}
+        </TableCell>
         <TableCell className="pr-5 text-right">
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="outline" onClick={() => setIsEditDialogOpen(true)}>
               Edit
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => setIsAccessDialogOpen(true)}>
+              <ShieldCheck />
+              Manage Access
             </Button>
             <Button size="sm" variant="outline" onClick={() => setIsPasswordDialogOpen(true)}>
               <KeyRound />
@@ -1014,6 +1036,10 @@ function SalespersonRow({ salesperson, managers, selection }: { salesperson: Sal
             onDone={() => setIsEditDialogOpen(false)}
           />
         ) : null}
+      </Dialog>
+
+      <Dialog open={isAccessDialogOpen} onOpenChange={setIsAccessDialogOpen}>
+        {isAccessDialogOpen ? <ManageAccessModalContent salesperson={salesperson} onDone={() => setIsAccessDialogOpen(false)} /> : null}
       </Dialog>
 
       <Dialog open={isPasswordDialogOpen} onOpenChange={setIsPasswordDialogOpen}>
@@ -1508,13 +1534,14 @@ export default function UsersPage() {
                   <TableHead>Phone</TableHead>
                   <TableHead>Reporting Manager</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Extra Access</TableHead>
                   <TableHead className="pr-5 text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {salespersons && salespersons.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="py-14 text-center">
+                    <TableCell colSpan={8} className="py-14 text-center">
                       <div className="flex flex-col items-center justify-center gap-2">
                         <Users className="size-9 text-muted-foreground/40" />
                         <p className="font-heading text-lg font-bold">No salespersons yet</p>

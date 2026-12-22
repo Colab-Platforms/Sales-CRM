@@ -2,6 +2,7 @@ import axios, { type InternalAxiosRequestConfig } from "axios";
 import { useAuthStore } from "@/stores/auth-store";
 import type { CurrentUser } from "@/lib/api-client/types/auth.types";
 import { demoUrl, isDemoUser } from "@/lib/demo";
+import { SECTION_HEADER, sectionHeaderValue } from "@/lib/section-access";
 import { apiErrorMessage, classifyApiError, describeFailure, type ApiFailureRecord } from "@/lib/api-errors";
 import { createConnectivityMonitor, probeHealth } from "@/lib/connectivity";
 
@@ -116,6 +117,11 @@ apiClient.interceptors.request.use(async (config) => {
   const token = useAuthStore.getState().token;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
+  }
+  // Team Lead access: name the granted section(s) of the page being viewed, so the server may answer this read as that section. Nothing is sent for anyone without a grant.
+  if (typeof window !== "undefined") {
+    const section = sectionHeaderValue(useAuthStore.getState().user, window.location.pathname);
+    if (section) config.headers[SECTION_HEADER] = section;
   }
   return config;
 });

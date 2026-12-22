@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useAuthStore } from "@/stores/auth-store";
+import { reportRole } from "@/lib/section-access";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent } from "@/components/ui/card";
 import { AbandonedPanel } from "./abandoned-panel";
@@ -11,8 +12,9 @@ import { WebsiteOrdersPanel } from "./website-orders-panel";
 import { DEFAULT_RANGE, type RangeState } from "./orders-dashboard-form";
 
 export function OrdersDashboardView() {
-  const role = useAuthStore((s) => s.user?.role);
-  return <OrdersDashboard allowed={role === "ADMIN" || role === "MANAGER"} />;
+  // Admin and Manager, or a telecaller an Admin granted the Orders Dashboard section to (Team Lead access) - the server enforces the same rule.
+  const user = useAuthStore((s) => s.user);
+  return <OrdersDashboard allowed={reportRole(user, "orders-dashboard") !== null} />;
 }
 
 /**

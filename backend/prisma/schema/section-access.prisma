@@ -1,0 +1,17 @@
+// Extra Admin Panel sections granted to ONE telecaller (a "Team Lead"), without changing their role. A row = "this user may open this section". Sections are the keys of
+// src/lib/sectionAccess.ts (validated there, not by an enum, so adding a section never needs a migration). The grant only ever opens that section's read-only APIs; see the
+// header of src/lib/sectionAccess.ts. Deleting the user cascades; deleting the granting admin keeps the grant (granted_by_id is just who did it).
+model UserSectionAccess {
+  userId  String @map("user_id") @db.Uuid
+  section String @map("section") @db.VarChar(50)
+
+  grantedById String? @map("granted_by_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user      User  @relation("UserSectionAccessUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedBy User? @relation("UserSectionAccessGrantedBy", fields: [grantedById], references: [id], onDelete: SetNull)
+
+  @@id([userId, section])
+  @@map("user_section_access")
+}
