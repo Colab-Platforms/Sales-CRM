@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useDashboard } from "@/hooks/useDashboard";
 import { useAuthStore } from "@/stores/auth-store";
+import { hasSection } from "@/lib/section-access";
 import { HOME_BY_ROLE } from "@/components/app-sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { SalespersonDashboardView } from "@/components/dashboard/salesperson-dashboard";
@@ -15,6 +16,7 @@ import { TelecallerLeadSummary } from "@/components/abandonment/telecaller-lead-
 export default function DashboardPage() {
   const router = useRouter();
   const role = useAuthStore((s) => s.user?.role);
+  const teamView = useAuthStore((s) => hasSection(s.user, "dashboard"));
   const { data, isLoading, error } = useDashboard();
 
   // HR and recruiters have no dashboard - send them to their main page instead.
@@ -56,6 +58,14 @@ export default function DashboardPage() {
         <div className="space-y-8">
           <TelecallerLeadSummary />
           <SalespersonDashboardView data={data} />
+          {/* Team Lead access: a telecaller an Admin granted the Dashboard section to also sees every telecaller's performance (the server answers those reads as an admin's). */}
+          {teamView ? (
+            <div className="space-y-8" data-testid="team-lead-dashboard">
+              <h2 className="font-heading text-xl font-extrabold">Team performance</h2>
+              <ManagerSalesDashboard />
+              <LeadDistributionDashboard />
+            </div>
+          ) : null}
         </div>
       )}
       {data.role === "MANAGER" && (

@@ -58,6 +58,7 @@ import { BrandMark } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
 import type { CurrentUser } from "@/lib/api-client/types/auth.types";
 import { filterNavSections } from "@/lib/module-access";
+import { teamLeadNavItems } from "@/lib/section-access";
 
 interface NavItem {
   title: string;
@@ -556,7 +557,10 @@ function CollapsibleNavItem({
 export function AppSidebar({ user }: { user: CurrentUser }) {
   const pathname = usePathname();
   // A user restricted from some modules (user.blockedModules) simply does not get those entries; headings that end up empty go too.
-  const allowed = filterNavSections(NAV_BY_ROLE[user.role], user.blockedModules);
+  const base = filterNavSections(NAV_BY_ROLE[user.role], user.blockedModules);
+  // Team Lead access: a telecaller an Admin opened sections to gets those pages (the Admin sidebar's own entries) right after Overview, on top of their normal ones.
+  const teamLead = teamLeadNavItems(user, NAV_BY_ROLE.ADMIN);
+  const allowed = teamLead.length > 0 ? [...base.slice(0, 1), { label: "Team Lead Access", items: teamLead }, ...base.slice(1)] : base;
   // A demo session shows the REAL menu of its role; screens without demo data open the consistent "not available in the demo" screen.
   const sections = allowed;
   const homeHref = HOME_BY_ROLE[user.role] ?? "/dashboard";

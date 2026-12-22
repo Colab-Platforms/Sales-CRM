@@ -21,6 +21,8 @@ import type {
   AddSalespersonPayload,
   AddExistingMemberPayload,
   DeleteUsersResult,
+  AccessSection,
+  SalespersonAccess,
 } from "../types/admin.types";
 
 export const adminApi = {
@@ -72,6 +74,16 @@ export const adminApi = {
 
   async resetSalespersonPassword(id: string, payload: ResetPasswordPayload): Promise<SalespersonUser> {
     const res = await apiClient.patch<ApiEnvelope<SalespersonUser>>(`/admin/salespersons/${id}/password`, payload);
+    return res.data.data;
+  },
+
+  async listAccessSections(): Promise<AccessSection[]> {
+    const res = await apiClient.get<ApiEnvelope<AccessSection[]>>("/admin/access/sections");
+    return res.data.data;
+  },
+
+  async setSalespersonAccess(id: string, sections: string[]): Promise<SalespersonAccess> {
+    const res = await apiClient.put<ApiEnvelope<SalespersonAccess>>(`/admin/salespersons/${id}/access`, { sections });
     return res.data.data;
   },
 

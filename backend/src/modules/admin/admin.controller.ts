@@ -17,7 +17,10 @@ import {
   validateUpdateGroupSchema,
   validateAddSalespersonSchema,
   validateAddExistingMemberSchema,
+  validateSectionAccessSchema,
 } from "./admin.validators.js";
+
+import { getSectionAccess, getSectionCatalog, setSectionAccess } from "./admin.section-access.js";
 
 const adminService = new AdminService();
 
@@ -390,6 +393,32 @@ export const deleteUser = async (req: AuthRequest, res: Response): Promise<void>
       return;
     }
     sendResponse(res, true, result, "User deleted.", STATUS_CODES.OK);
+  } catch (error: any) {
+    sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
+  }
+};
+
+// Team Lead access (Admin only): which extra Admin Panel sections a telecaller holds.
+export const listAccessSections = async (_req: AuthRequest, res: Response): Promise<void> => {
+  sendResponse(res, true, getSectionCatalog(), "OK", STATUS_CODES.OK);
+};
+
+export const getSalespersonAccess = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    sendResponse(res, true, await getSectionAccess(req.params.id as string), "OK", STATUS_CODES.OK);
+  } catch (error: any) {
+    sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
+  }
+};
+
+export const updateSalespersonAccess = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { error, value } = validateSectionAccessSchema(req.body);
+    if (error) {
+      sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
+      return;
+    }
+    sendResponse(res, true, await setSectionAccess(req.user!.id, req.params.id as string, value.sections), "Access updated.", STATUS_CODES.OK);
   } catch (error: any) {
     sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
   }

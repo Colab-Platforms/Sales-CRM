@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { useNow } from "@/components/follow-ups/use-now";
 import { useSseStream } from "@/hooks/use-sse-stream";
 import { useAuthStore } from "@/stores/auth-store";
+import { reportRole } from "@/lib/section-access";
 import { getErrorMessage } from "@/lib/api-client/client";
 import { useSetBreakLimitMutation } from "@/lib/api-client/mutations/attendance.mutations";
 import {
@@ -317,8 +318,9 @@ function DailyReport() {
 }
 
 export function AttendanceBoard() {
-  const role = useAuthStore((s) => s.user?.role);
-  if (role !== "ADMIN" && role !== "MANAGER") {
+  // A telecaller an Admin granted the Attendance section to sees the board as an admin does (every telecaller); the server answers the same way.
+  const role = reportRole(useAuthStore((s) => s.user), "attendance");
+  if (!role) {
     return <p className="text-sm text-muted-foreground">Attendance is available to managers and admins.</p>;
   }
 

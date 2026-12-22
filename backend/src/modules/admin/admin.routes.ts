@@ -10,6 +10,9 @@ import {
   listSalespersons,
   updateSalesperson,
   resetSalespersonPassword,
+  listAccessSections,
+  getSalespersonAccess,
+  updateSalespersonAccess,
   createHr,
   listHr,
   createAdmin,
@@ -75,6 +78,10 @@ router.post("/salespersons", adminOrHr, createSalesperson);
 router.get("/salespersons", adminOrHr, listSalespersons);
 router.patch("/salespersons/:id", adminOrHr, updateSalesperson);
 router.patch("/salespersons/:id/password", adminOrHr, resetSalespersonPassword);
+// Team Lead access: extra Admin Panel sections for one telecaller. ADMIN only (HR manages accounts but does not hand out access).
+router.get("/access/sections", adminOnly, listAccessSections);
+router.get("/salespersons/:id/access", adminOnly, getSalespersonAccess);
+router.put("/salespersons/:id/access", adminOnly, updateSalespersonAccess);
 
 // Groups (teams): ADMIN + HR, org-wide.
 router.post("/groups", adminOrHr, createGroup);

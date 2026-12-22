@@ -4,6 +4,7 @@ import { adminKeys } from "../queries/admin.queries";
 import type {
   CreateManagerPayload,
   CreateSalespersonPayload,
+  SalespersonAccess,
   ManagerUser,
   ResetPasswordPayload,
   SalespersonUser,
@@ -91,6 +92,18 @@ export function useUpdateSalespersonMutation() {
 
   return useMutation<SalespersonUser, unknown, { id: string; payload: UpdateSalespersonPayload }>({
     mutationFn: ({ id, payload }) => adminApi.updateSalesperson(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: adminKeys.salespersons() });
+    },
+  });
+}
+
+/** Replaces the telecaller's extra Admin Panel sections (an empty list revokes them all). */
+export function useSetSalespersonAccessMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation<SalespersonAccess, unknown, { id: string; sections: string[] }>({
+    mutationFn: ({ id, sections }) => adminApi.setSalespersonAccess(id, sections),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: adminKeys.salespersons() });
     },

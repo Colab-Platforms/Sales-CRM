@@ -51,6 +51,10 @@ model User {
 
   refreshTokens RefreshToken[]
 
+  // Extra Admin Panel sections granted to this (telecaller) user, and the grants this (admin) user made. See section-access.prisma.
+  sectionAccess        UserSectionAccess[] @relation("UserSectionAccessUser")
+  sectionAccessGranted UserSectionAccess[] @relation("UserSectionAccessGrantedBy")
+
   groupMemberships GroupMember[] @relation("GroupMemberUser")
 
   leadsOwned             Lead[] @relation("LeadOwner")

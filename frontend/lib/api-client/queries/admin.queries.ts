@@ -8,6 +8,7 @@ export const adminKeys = {
   recruiters: () => [...adminKeys.all, "recruiters"] as const,
   hr: () => [...adminKeys.all, "hr"] as const,
   admins: () => [...adminKeys.all, "admins"] as const,
+  accessSections: () => [...adminKeys.all, "access-sections"] as const,
   groups: () => [...adminKeys.all, "groups"] as const,
   group: (groupId: string) => [...adminKeys.all, "groups", groupId] as const,
 };
@@ -23,6 +24,15 @@ export function adminSalespersonsQueryOptions() {
   return queryOptions({
     queryKey: adminKeys.salespersons(),
     queryFn: adminApi.listSalespersons,
+  });
+}
+
+/** The grantable Admin Panel sections (the list the server enforces), for the Manage Access dialog. */
+export function accessSectionsQueryOptions() {
+  return queryOptions({
+    queryKey: adminKeys.accessSections(),
+    queryFn: adminApi.listAccessSections,
+    staleTime: 5 * 60_000,
   });
 }
 

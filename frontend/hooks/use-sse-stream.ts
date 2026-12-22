@@ -3,6 +3,12 @@
 import { useEffect, useRef } from "react";
 import { useAuthStore } from "@/stores/auth-store";
 import { isDemoUser } from "@/lib/demo";
+import { SECTION_HEADER, sectionHeaderValue } from "@/lib/section-access";
+
+function sectionHeader(): Record<string, string> {
+  const value = sectionHeaderValue(useAuthStore.getState().user, window.location.pathname);
+  return value ? { [SECTION_HEADER]: value } : {};
+}
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:5000/api";
 
@@ -41,7 +47,8 @@ export function useSseStream<T>(path: string, onEvent: (event: T) => void, enabl
       lastChunkAt = Date.now();
       try {
         const res = await fetch(`${BACKEND_URL}${path}`, {
-          headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+          // X-Access-Section: the Attendance board of a Team Lead names its section, like every other read (lib/section-access.ts).
+          headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream", ...sectionHeader() },
           signal: controller.signal,
         });
         // Expired/invalid token: the axios 401 handler logs out on the next normal request; don't hammer.

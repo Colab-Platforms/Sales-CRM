@@ -5,7 +5,7 @@ import { ReportAccess } from "@/components/manager-dashboard/report-access";
 
 export default function ReportsPage() {
   return (
-    <ReportAccess>
+    <ReportAccess section="reports">
       {(role) => (
         <ManagerSalesDashboard
           view="report"

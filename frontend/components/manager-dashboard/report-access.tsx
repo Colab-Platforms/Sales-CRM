@@ -4,15 +4,16 @@ import type { ReactNode } from "react";
 import { ShieldAlert } from "lucide-react";
 import { useAuthStore } from "@/stores/auth-store";
 import { Card, CardContent } from "@/components/ui/card";
+import { reportRole } from "@/lib/section-access";
 
-// The backend enforces the same rule (MANAGER or ADMIN); this only spares other roles a failed request.
-const REPORT_ROLES = new Set(["MANAGER", "ADMIN"]);
+// The backend enforces the same rule (MANAGER or ADMIN, or a telecaller an Admin granted `section` to - Team Lead access); this only spares other roles a failed request.
 
-/** Renders its children for managers and admins; everyone else gets a plain "no access" card. */
-export function ReportAccess({ children }: { children: (role: "MANAGER" | "ADMIN") => ReactNode }) {
-  const role = useAuthStore((s) => s.user?.role);
-  if (!role) return null;
-  if (!REPORT_ROLES.has(role)) {
+/** Renders its children for managers and admins (and a telecaller granted `section`, as an admin); everyone else gets a plain "no access" card. */
+export function ReportAccess({ section, children }: { section?: string; children: (role: "MANAGER" | "ADMIN") => ReactNode }) {
+  const user = useAuthStore((s) => s.user);
+  if (!user) return null;
+  const role = reportRole(user, section);
+  if (!role) {
     return (
       <Card>
         <CardContent className="flex flex-col items-center justify-center gap-2 py-14 text-center">
@@ -23,5 +24,5 @@ export function ReportAccess({ children }: { children: (role: "MANAGER" | "ADMIN
       </Card>
     );
   }
-  return <>{children(role as "MANAGER" | "ADMIN")}</>;
+  return <>{children(role)}</>;
 }

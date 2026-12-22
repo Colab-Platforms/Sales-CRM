@@ -10,7 +10,7 @@ import { generateRefreshToken, hashRefreshToken, refreshTtlMs, ROTATION_GRACE_MS
 import { randomUUID } from "node:crypto";
 
 export interface IssuedSession {
-  user: ReturnType<typeof toPublicUser>;
+  user: PublicUser;
   accessToken: string;
   /** null when the caller must keep the cookie it already has (parallel-refresh grace). */
   refreshToken: string | null;
@@ -19,6 +19,18 @@ export interface IssuedSession {
 function toPublicUser(user: { id: string; name: string; username: string; role: string; status: string }) {
   // blockedModules: the modules THIS user may not use (empty for nearly everyone), so the app can hide them; the API refuses them too (userModuleAccess.ts).
   return { id: user.id, name: user.name, username: user.username, role: user.role, status: user.status, blockedModules: blockedModulesFor(user) };
+}
+
+type PublicUser = ReturnType<typeof toPublicUser> & { sectionAccess: string[] };
+
+/**
+ * The signed-in user as the app sees them. sectionAccess = the extra Admin Panel sections a telecaller was granted (Team Lead access), so the app can show them; the server enforces them on
+ * every request on its own (lib/sectionAccess.ts). Empty for everyone else, with no extra query.
+ */
+async function publicUser(user: { id: string; name: string; username: string; role: string; status: string }): Promise<PublicUser> {
+  const sectionAccess =
+    user.role === Role.SALESPERSON ? (await prisma.userSectionAccess.findMany({ where: { userId: user.id }, select: { section: true }, orderBy: { section: "asc" } })).map((r) => r.section) : [];
+  return { ...toPublicUser(user), sectionAccess };
 }
 
 class AuthService {
@@ -49,7 +61,7 @@ class AuthService {
     // Lazy housekeeping: this user's long-expired rows are of no use to anyone.
     await prisma.refreshToken.deleteMany({ where: { userId: user.id, expiresAt: { lt: new Date(Date.now() - 86_400_000) } } }).catch(() => {});
 
-    return { user: toPublicUser(user), accessToken, refreshToken };
+    return { user: await publicUser(user), accessToken, refreshToken };
   }
 
   private async issueRefreshToken(userId: string, familyId: string, userAgent?: string): Promise<string> {
@@ -88,14 +100,14 @@ class AuthService {
         await revokeFamily();
         throw reject();
       }
-      return { user: toPublicUser(row.user), accessToken, refreshToken: null };
+      return { user: await publicUser(row.user), accessToken, refreshToken: null };
     }
 
     const claimed = await prisma.refreshToken.updateMany({ where: { id: row.id, revokedAt: null }, data: { revokedAt: now, rotatedAt: now } });
-    if (claimed.count === 0) return { user: toPublicUser(row.user), accessToken, refreshToken: null };
+    if (claimed.count === 0) return { user: await publicUser(row.user), accessToken, refreshToken: null };
 
     const refreshToken = await this.issueRefreshToken(row.userId, row.familyId, userAgent);
-    return { user: toPublicUser(row.user), accessToken, refreshToken };
+    return { user: await publicUser(row.user), accessToken, refreshToken };
   }
 
   /** Ends this login on the server: the refresh cookie (and any copy of it) stops working. Unknown tokens are ignored. */
@@ -110,7 +122,7 @@ class AuthService {
     if (!user) {
       throw new ApiError("User not found", STATUS_CODES.NOT_FOUND);
     }
-    return toPublicUser(user);
+    return publicUser(user);
   }
 
   // Role-aware profile: the same "who am I" question, but with the context
