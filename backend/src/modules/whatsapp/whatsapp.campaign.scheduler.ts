@@ -108,13 +108,13 @@ export interface TickResult {
 export async function tickCampaigns(db: DbClient = prisma, getProvider?: () => WhatsAppProvider | null, now: Date = new Date()): Promise<TickResult> {
   const result: TickResult = { started: 0, processed: 0, completed: 0 };
 
-  const due = await db.whatsAppCampaign.findMany({ where: { status: "SCHEDULED", scheduledAt: { lte: now } }, select: { id: true } });
+  const due = await db.whatsAppCampaign.findMany({ where: { kind: "CAMPAIGN", status: "SCHEDULED", scheduledAt: { lte: now } }, select: { id: true } });
   for (const c of due) {
     const claim = await db.whatsAppCampaign.updateMany({ where: { id: c.id, status: "SCHEDULED" }, data: { status: "RUNNING", startedAt: now } });
     if (claim.count === 1) result.started++;
   }
 
-  const running = await db.whatsAppCampaign.findMany({ where: { status: "RUNNING" }, select: { id: true, name: true, templateId: true } });
+  const running = await db.whatsAppCampaign.findMany({ where: { kind: "CAMPAIGN", status: "RUNNING" }, select: { id: true, name: true, templateId: true } });
   for (const campaign of running) {
     const messaging = getProvider ? new WhatsAppMessagingService(db, getProvider) : new WhatsAppMessagingService(db);
     const batch = await processCampaignBatch(db, messaging, campaign.id, campaign.templateId);

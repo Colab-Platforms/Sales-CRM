@@ -84,6 +84,8 @@ type Resolver = (ctx: VariableResolutionContext) => string | null;
 
 const REGISTRY: Record<string, Resolver> = {
   customer_name: (ctx) => fullName(ctx.lead.firstName, ctx.lead.lastName),
+  // Distributor outreach templates (e.g. distributor_call_followup) address the lead by name: same value as customer_name, named for what the template calls them.
+  distributor_name: (ctx) => fullName(ctx.lead.firstName, ctx.lead.lastName),
   customer_first_name: (ctx) => ctx.lead.firstName,
   customer_mobile: (ctx) => ctx.lead.mobile ?? ctx.lead.normalizedMobile,
   customer_email: (ctx) => ctx.lead.email,

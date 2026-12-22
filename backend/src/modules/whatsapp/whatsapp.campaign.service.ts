@@ -122,14 +122,14 @@ class WhatsAppCampaignService {
   // audience resolved fresh at ITS OWN launch time). Reuses createCampaign's own validation (template still
   // APPROVED) rather than duplicating it, so a duplicated campaign can never skip that check.
   async duplicateCampaign(user: AuthUser, id: string): Promise<CampaignDetail> {
-    const existing = await this.db.whatsAppCampaign.findUnique({ where: { id }, select: { name: true, description: true, templateId: true, filters: true } });
+    const existing = await this.db.whatsAppCampaign.findUnique({ where: { id, kind: "CAMPAIGN" }, select: { name: true, description: true, templateId: true, filters: true } });
     if (!existing) throw new ApiError("Campaign not found", STATUS_CODES.NOT_FOUND);
     return this.createCampaign(user, { name: `${existing.name} (copy)`, description: existing.description ?? undefined, templateId: existing.templateId, filters: existing.filters as AudienceFilters });
   }
 
   async updateCampaign(user: AuthUser, id: string, input: UpdateCampaignInput): Promise<CampaignDetail> {
     void user; // no Activity for a DRAFT edit - only the lifecycle events section 18 actually asks for
-    const existing = await this.db.whatsAppCampaign.findUnique({ where: { id }, select: { id: true, status: true } });
+    const existing = await this.db.whatsAppCampaign.findUnique({ where: { id, kind: "CAMPAIGN" }, select: { id: true, status: true } });
     if (!existing) throw new ApiError("Campaign not found", STATUS_CODES.NOT_FOUND);
     if (existing.status !== "DRAFT") throw new ApiError(`Only a DRAFT campaign can be edited (this one is ${existing.status}).`, STATUS_CODES.BAD_REQUEST);
     if (input.templateId) await this.assertTemplateApproved(input.templateId);
@@ -158,7 +158,8 @@ class WhatsAppCampaignService {
 
   async listCampaigns(user: AuthUser, query: ListCampaignsQuery): Promise<CampaignListResult> {
     void user;
-    const and: Prisma.WhatsAppCampaignWhereInput[] = [];
+    // Bulk template jobs started from All Leads (kind LEAD_BULK) have their own endpoints and are never listed, edited, duplicated or launched here.
+    const and: Prisma.WhatsAppCampaignWhereInput[] = [{ kind: "CAMPAIGN" }];
     if (query.status) and.push({ status: query.status });
     if (query.search) and.push({ name: { contains: query.search, mode: "insensitive" } });
     if (query.provider) and.push({ template: { provider: query.provider } });
@@ -242,7 +243,7 @@ class WhatsAppCampaignService {
    * on top of that, protected again by the campaignId+leadId unique constraint.
    */
   async launchCampaign(user: AuthUser, id: string, input: LaunchCampaignInput): Promise<CampaignDetail> {
-    const campaign = await this.db.whatsAppCampaign.findUnique({ where: { id }, select: { id: true, name: true, status: true, templateId: true, filters: true } });
+    const campaign = await this.db.whatsAppCampaign.findUnique({ where: { id, kind: "CAMPAIGN" }, select: { id: true, name: true, status: true, templateId: true, filters: true } });
     if (!campaign) throw new ApiError("Campaign not found", STATUS_CODES.NOT_FOUND);
     if (campaign.status !== "DRAFT") throw new ApiError(`Only a DRAFT campaign can be launched (this one is ${campaign.status}).`, STATUS_CODES.BAD_REQUEST);
 

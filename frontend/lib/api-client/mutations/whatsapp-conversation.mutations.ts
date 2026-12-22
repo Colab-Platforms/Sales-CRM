@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { whatsappConversationApi } from "../endpoints/whatsapp-conversation.api";
 import { whatsappConversationKeys } from "../queries/whatsapp-conversation.queries";
 import { whatsappHistoryKeys } from "../queries/whatsapp-history.queries";
+import { whatsappLeadBulkKeys } from "../queries/whatsapp-lead-bulk.queries";
 import type { ConversationDetail } from "../types/whatsapp-conversation.types";
 
 function useConversationAction<TVariables = void>(fn: (leadId: string, variables: TVariables) => Promise<unknown>) {
@@ -12,6 +13,8 @@ function useConversationAction<TVariables = void>(fn: (leadId: string, variables
       queryClient.invalidateQueries({ queryKey: whatsappConversationKeys.detail(leadId) });
       queryClient.invalidateQueries({ queryKey: whatsappConversationKeys.capability(leadId) });
       queryClient.invalidateQueries({ queryKey: whatsappHistoryKeys.all });
+      // the Lead Distributors tab shows the same conversations (unread counts, last message)
+      queryClient.invalidateQueries({ queryKey: whatsappLeadBulkKeys.all });
     },
   });
 }

@@ -147,7 +147,9 @@ function maskDestination(mobile: string | null): string {
 // to a fabricated user.
 // "agency": the external AI calling agency's API key (see modules/agency). Not a person, so there is no lead scope and no sentById, but - unlike "system" - it goes out through the Meta Cloud
 // API like every other customer-facing send, never through the legacy providers.
-type SendActor = { kind: "user"; user: AuthUser } | { kind: "system" } | { kind: "agency" };
+// "bulk" = a durable All Leads bulk send (whatsapp.lead-bulk.*): Meta Cloud API like a user send, but the recipient was already scope-checked when the job was created, and the message is recorded against
+// the user who started the job.
+type SendActor = { kind: "user"; user: AuthUser } | { kind: "system" } | { kind: "agency" } | { kind: "bulk"; sentById: string };
 
 class WhatsAppMessagingService {
   constructor(
@@ -233,6 +235,11 @@ class WhatsAppMessagingService {
   /** The external agency's payment-link send: the same `send()` (APPROVED Meta template only, variables resolved and checked, 30 s duplicate guard, message + activity recorded), as the API key's actor. */
   async sendTemplateAsAgency(input: SendTemplateInput): Promise<WhatsAppMessageSummary> {
     return this.send({ kind: "agency" }, input);
+  }
+
+  /** One recipient of an All Leads bulk job: the same `send()` (APPROVED Meta template only, variables checked, duplicate guard, message + activity recorded), as the user who started the job. */
+  async sendTemplateAsBulk(sentById: string, input: SendTemplateInput): Promise<WhatsAppMessageSummary> {
+    return this.send({ kind: "bulk", sentById }, input);
   }
 
   /** Whether `input` could be sent as the agency, without sending: the resolved variables and any problem. Throws the same ApiErrors send() would for a missing / unapproved template or a foreign order. */
@@ -376,7 +383,7 @@ class WhatsAppMessagingService {
           normalizedContact: lead.normalizedMobile,
           templateName: template.name,
           body: resolvedBody,
-          sentById: actor.kind === "user" ? actor.user.id : null,
+          sentById: actor.kind === "user" ? actor.user.id : actor.kind === "bulk" ? actor.sentById : null,
           sentAt: sendError ? null : now,
           failedAt: sendError ? now : null,
           // Defense in depth: every provider adapter redacts its own errors, and whatever reaches storage is checked once more.
@@ -402,12 +409,12 @@ class WhatsAppMessagingService {
       data: {
         leadId: lead.id,
         orderId: order?.id,
-        actorId: actor.kind === "user" ? actor.user.id : null,
+        actorId: actor.kind === "user" ? actor.user.id : actor.kind === "bulk" ? actor.sentById : null,
         actorRole: actor.kind === "user" ? actor.user.role : null,
         type: sendError ? ActivityType.WHATSAPP_FAILED : ActivityType.WHATSAPP_MESSAGE_SENT,
         referenceType: REFERENCE_TYPE,
         referenceId: row.id,
-        source: actor.kind === "user" ? ActivitySource.USER : ActivitySource.SYSTEM,
+        source: actor.kind === "user" || actor.kind === "bulk" ? ActivitySource.USER : ActivitySource.SYSTEM,
         title: sendError ? "WhatsApp message failed to send" : "WhatsApp template sent",
         description: sendError ? redactSecrets(sendError.message) : template.name,
       },

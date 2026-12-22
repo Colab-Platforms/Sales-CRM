@@ -9,7 +9,7 @@ import { DiscountPricing } from "@/components/whatsapp/inbox/discount-section";
 import { choiceFromCrmCoupon, choiceCents, type CrmCouponOption, type DiscountChoice } from "@/lib/discount";
 import { LeadSelectionToolbar } from "./lead-selection-toolbar";
 import { BulkDeleteLeadsDialog, bulkDeleteCopy, deleteAllConfirmed } from "./bulk-delete-leads-dialog";
-import { PAGE_SIZES } from "@/app/dashboard/leads/page";
+import { PAGE_SIZES } from "@/lib/lead-filter";
 import { COD_SHIPPING_CHARGE } from "@/lib/cod-shipping";
 import { getErrorMessage } from "@/lib/api-client/client";
 import { AxiosError } from "axios";
