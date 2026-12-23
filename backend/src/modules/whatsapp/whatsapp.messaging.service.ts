@@ -19,6 +19,7 @@ import type { OrderConfirmationTestResult, PreviewTemplateInput, SendOrderConfir
 import { redactSecrets } from "./whatsapp.redact.js";
 import { resolveTemplateVariables, withoutRepeatedCurrencySign, type TemplateVariableField, type VariableResolutionContext } from "./whatsapp.variable-resolver.js";
 import type { WhatsAppMessageSummary } from "./whatsapp.types.js";
+import { DISTRIBUTOR_FOLLOWUP_TEMPLATE_NAME, DISTRIBUTOR_INTERESTED_LABEL, DISTRIBUTOR_INTERESTED_PAYLOAD } from "./whatsapp.distributor-constants.js";
 
 const MESSAGE_SELECT = {
   id: true,
@@ -130,13 +131,16 @@ export function assertValidMediaUrl(url: string): void {
   }
 }
 
-/** The stable payload of each quick-reply button that has one, with the button's position in the template. */
-export function quickReplyPayloads(components: Prisma.JsonValue): { index: number; payload: string }[] {
-  const buttons = (components as { buttons?: { type?: string; payload?: string }[] } | null)?.buttons;
+/** The stable payload of each quick-reply button that has one, with the button's position in the template.
+ *  A template synced from Meta carries no payload (Meta does not return it), so the distributor follow-up's "Yes, I'm Interested" button gets its stable payload here - otherwise Meta would send the tap back with only the button text. */
+export function quickReplyPayloads(components: Prisma.JsonValue, templateName?: string): { index: number; payload: string }[] {
+  const buttons = (components as { buttons?: { type?: string; text?: string; payload?: string }[] } | null)?.buttons;
   if (!Array.isArray(buttons)) return [];
   const out: { index: number; payload: string }[] = [];
   buttons.forEach((b, index) => {
-    if (b?.type === "QUICK_REPLY" && typeof b.payload === "string" && b.payload.trim()) out.push({ index, payload: b.payload.trim() });
+    if (b?.type !== "QUICK_REPLY") return;
+    if (typeof b.payload === "string" && b.payload.trim()) out.push({ index, payload: b.payload.trim() });
+    else if (templateName === DISTRIBUTOR_FOLLOWUP_TEMPLATE_NAME && (b.text ?? "").trim() === DISTRIBUTOR_INTERESTED_LABEL) out.push({ index, payload: DISTRIBUTOR_INTERESTED_PAYLOAD });
   });
   return out;
 }
@@ -369,7 +373,7 @@ class WhatsAppMessagingService {
     let providerMessageId: string | null = null;
     let sendError: WhatsAppSendError | null = null;
     try {
-      const result = await provider.sendTemplateMessage({ to: lead.normalizedMobile, templateName: providerTemplateName, params: positionalParams, paramNames: variableOrder, contactName, media, ...(provider.id === "META" ? { languageCode: template.language, buttonPayloads: quickReplyPayloads(template.components) } : {}) });
+      const result = await provider.sendTemplateMessage({ to: lead.normalizedMobile, templateName: providerTemplateName, params: positionalParams, paramNames: variableOrder, contactName, media, ...(provider.id === "META" ? { languageCode: template.language, buttonPayloads: quickReplyPayloads(template.components, template.name) } : {}) });
       providerMessageId = result.providerMessageId;
     } catch (error) {
       if (error instanceof WhatsAppSendError) sendError = error;

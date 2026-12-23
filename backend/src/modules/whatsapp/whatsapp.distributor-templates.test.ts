@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DISTRIBUTOR_TEMPLATES, ensureDistributorTemplates, verifyDistributorTemplateDefinitions } from "./whatsapp.distributor-templates.js";
+import { DISTRIBUTOR_INFO_TEMPLATE_NAME, DISTRIBUTOR_TEMPLATES, ensureDistributorTemplates, verifyDistributorTemplateDefinitions } from "./whatsapp.distributor-templates.js";
 import type { DbClient } from "@/lib/leadScope.js";
 
 test("the template definitions satisfy every specified rule", () => {
@@ -29,9 +29,9 @@ function fakeDb(existing: string[], failCreateWithUnique = false) {
 
 test("ensure creates only what is missing, matching by name in any language", async () => {
   const { db, created } = fakeDb(["distributor_followup"]);
-  assert.deepEqual(await ensureDistributorTemplates(db), ["distributor_information"]);
-  assert.deepEqual(created, ["distributor_information"]);
-  const again = fakeDb(["distributor_followup", "distributor_information"]);
+  assert.deepEqual(await ensureDistributorTemplates(db), [DISTRIBUTOR_INFO_TEMPLATE_NAME]);
+  assert.deepEqual(created, [DISTRIBUTOR_INFO_TEMPLATE_NAME]);
+  const again = fakeDb(["distributor_followup", DISTRIBUTOR_INFO_TEMPLATE_NAME]);
   assert.deepEqual(await ensureDistributorTemplates(again.db), []);
 });
 

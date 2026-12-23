@@ -35,6 +35,9 @@ export interface RunOutcome {
 
 /** Called from the same transaction that stores the button tap: the CRM activity and the (durable) run. Returns the new run id, or null if this tap already has one. */
 export async function recordDistributorInterest(tx: DbClient, input: { leadId: string; messageId: string; text: string | null }): Promise<string | null> {
+  // The tap makes this a distributor conversation: it leaves the common Inbox and appears under Lead Distributors, keeping its whole history (same conversation row, no copy). Only a conversation not already
+  // flagged is touched, so the original flag time is kept and a repeat changes nothing.
+  await tx.whatsAppConversation.updateMany({ where: { leadId: input.leadId, distributorSince: null }, data: { distributorSince: new Date() } });
   const { count } = await tx.whatsAppFollowupRun.createMany({
     data: [{ flow: FLOW_DISTRIBUTOR_INFO, leadId: input.leadId, triggerMessageId: input.messageId, templateName: DISTRIBUTOR_INFO_TEMPLATE_NAME }],
     skipDuplicates: true,

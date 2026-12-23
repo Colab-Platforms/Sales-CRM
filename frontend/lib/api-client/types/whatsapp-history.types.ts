@@ -149,3 +149,9 @@ export interface ConversationListResult {
   items: ConversationSummary[];
   pagination: Pagination;
 }
+
+/** Conversations (not messages) waiting for a staff reply - the numbers beside the Inbox and Lead Distributors tabs. Kept in sync with backend whatsapp.pending-replies.ts. */
+export interface PendingReplyCounts {
+  inbox: number;
+  distributors: number;
+}

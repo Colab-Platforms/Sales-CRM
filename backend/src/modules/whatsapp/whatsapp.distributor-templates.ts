@@ -7,13 +7,8 @@ import { quickReplyPayloads } from "./whatsapp.messaging.service.js";
 // The two templates of the distributor follow-up conversation. They are only PREPARED here (local DRAFT rows): nothing in this file submits them to Meta, and a draft is never sendable.
 // Submit them from Settings -> WhatsApp -> Templates ("Submit to Meta"); once Meta approves them, a sync turns them APPROVED and the automation starts using them.
 
-export const DISTRIBUTOR_FOLLOWUP_TEMPLATE_NAME = "distributor_followup";
-export const DISTRIBUTOR_INFO_TEMPLATE_NAME = "distributor_information";
-/** The stable payload sent with the "Yes, I'm Interested" button and returned by Meta's webhook when it is tapped. */
-export const DISTRIBUTOR_INTERESTED_PAYLOAD = "DISTRIBUTOR_INTERESTED";
-export const DISTRIBUTOR_INTERESTED_LABEL = "Yes, I'm Interested";
-/** The existing Google Drive folder holding the Distributor Information documents (supplied by the business - never change it here without them). */
-export const DISTRIBUTOR_INFO_URL = "https://drive.google.com/drive/folders/13i4j0cADmYaUb7hGiRUWT2fPMuhhcPgy";
+import { DISTRIBUTOR_FOLLOWUP_TEMPLATE_NAME, DISTRIBUTOR_INFO_TEMPLATE_NAME, DISTRIBUTOR_INFO_URL, DISTRIBUTOR_INTERESTED_LABEL, DISTRIBUTOR_INTERESTED_PAYLOAD } from "./whatsapp.distributor-constants.js";
+export { DISTRIBUTOR_FOLLOWUP_TEMPLATE_NAME, DISTRIBUTOR_INFO_TEMPLATE_NAME, DISTRIBUTOR_INFO_URL, DISTRIBUTOR_INTERESTED_LABEL, DISTRIBUTOR_INTERESTED_PAYLOAD };
 
 export const DISTRIBUTOR_FOLLOWUP_BODY = [
   "Namashkar {{distributor_name}} Ji,",
@@ -63,7 +58,7 @@ export interface DistributorTemplateDefinition {
 export const DISTRIBUTOR_TEMPLATES: DistributorTemplateDefinition[] = [
   {
     name: DISTRIBUTOR_FOLLOWUP_TEMPLATE_NAME,
-    language: "hi", // Hindi, written in Roman script (Hinglish)
+    language: "en", // as approved in Meta (the Roman-script Hinglish text was approved under English)
     category: "MARKETING",
     body: DISTRIBUTOR_FOLLOWUP_BODY,
     variables: ["distributor_name"],
@@ -109,8 +104,8 @@ export function verifyDistributorTemplateDefinitions(): string[] {
   if (DISTRIBUTOR_TEMPLATES.length !== 2 || !first || !second) return ["Expected exactly two templates."];
   const expect = (ok: boolean, message: string) => { if (!ok) problems.push(message); };
 
-  expect(first.name === "distributor_followup" && second.name === "distributor_information", "Template names must be distributor_followup and distributor_information.");
-  expect(first.language === "hi" && second.language === "en", "Languages must be hi (template 1) and en (template 2).");
+  expect(first.name === "distributor_followup" && second.name === "_distributor_information_2nd_template", "Template names must be distributor_followup and _distributor_information_2nd_template (the names approved in Meta).");
+  expect(first.language === "en" && second.language === "en", "Languages must be en for both templates (as approved in Meta).");
   for (const t of DISTRIBUTOR_TEMPLATES) {
     expect(t.category === "MARKETING", `${t.name}: category must be MARKETING.`);
     expect(JSON.stringify(t.variables) === JSON.stringify(["distributor_name"]), `${t.name}: the only variable must be distributor_name.`);

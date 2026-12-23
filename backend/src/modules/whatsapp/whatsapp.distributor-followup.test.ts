@@ -23,7 +23,7 @@ const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, 
 describe("template definitions", () => {
   it("template 1: name, language, one quick-reply button with the stable payload", () => {
     assert.equal(FOLLOWUP!.name, "distributor_followup");
-    assert.equal(FOLLOWUP!.language, "hi");
+    assert.equal(FOLLOWUP!.language, "en");
     assert.equal(FOLLOWUP!.category, "MARKETING");
     assert.deepEqual(FOLLOWUP!.variables, ["distributor_name"]);
     assert.deepEqual(FOLLOWUP!.components.buttons, [{ type: "QUICK_REPLY", text: "Yes, I'm Interested", payload: "DISTRIBUTOR_INTERESTED" }]);
@@ -39,7 +39,7 @@ describe("template definitions", () => {
   });
 
   it("template 2: English, one URL button to the supplied Google Drive link", () => {
-    assert.equal(INFO!.name, "distributor_information");
+    assert.equal(INFO!.name, "_distributor_information_2nd_template");
     assert.equal(INFO!.language, "en");
     assert.equal(INFO!.category, "MARKETING");
     assert.deepEqual(INFO!.variables, ["distributor_name"]);

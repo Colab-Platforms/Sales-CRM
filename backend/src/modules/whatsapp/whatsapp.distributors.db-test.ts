@@ -169,9 +169,11 @@ describe("Lead Distributors tab", () => {
     assert.ok(inbox.items.some((i) => i.leadId === plain.id));
   });
 
-  it("the distributor conversation is still in the normal Inbox (additive, Inbox behaviour unchanged)", async () => {
-    const inbox = await new WhatsAppService(prisma).listConversations(asUser("admin", Role.ADMIN), { page: 1, pageSize: 100, search: `Yash${tag}` });
-    assert.ok(inbox.items.some((i) => i.leadId === target.id));
+  it("the distributor conversation is NOT in the Inbox or Archived - it lives under Lead Distributors only", async () => {
+    for (const archived of [false, true]) {
+      const inbox = await new WhatsAppService(prisma).listConversations(asUser("admin", Role.ADMIN), { page: 1, pageSize: 100, search: `Yash${tag}`, archived });
+      assert.ok(!inbox.items.some((i) => i.leadId === target.id), `archived=${archived}`);
+    }
   });
 
   it("a second template reuses the SAME conversation (no duplicates) and opening it clears unread", async () => {

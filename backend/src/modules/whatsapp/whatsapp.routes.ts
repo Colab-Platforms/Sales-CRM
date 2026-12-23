@@ -19,6 +19,7 @@ import {
 import { previewTemplateMessage, sendOrderConfirmationTest, sendTemplateMessage as sendTemplateMessageV2 } from "./whatsapp.messaging.controller.js";
 import { classifyBulkRecipients, sendBulkTemplate } from "./whatsapp.bulk-send.controller.js";
 import { listDistributorConversations } from "./whatsapp.distributors.controller.js";
+import { getPendingReplyCounts } from "./whatsapp.pending-replies.controller.js";
 import { cancelLeadBulkJob, createLeadBulkJob, getLeadBulkJob, listLeadBulkJobs, listLeadBulkRecipients, previewLeadBulk } from "./whatsapp.lead-bulk.controller.js";
 import {
   createTemplate,
@@ -137,6 +138,8 @@ router.get("/messages/:id", requireAuth, getWhatsAppMessage);
 // same lead-scope RBAC as the rest of this block. Registered here, not as a new module, since it
 // reads the exact same whatsapp_messages table via WhatsAppService.
 router.get("/conversations", requireAuth, listWhatsAppConversations);
+// The numbers beside the Inbox and Lead Distributors tabs. Registered before "/conversations/:leadId" so "pending-counts" is not read as a lead id.
+router.get("/conversations/pending-counts", requireAuth, getPendingReplyCounts);
 
 // WhatsApp Inbox conversation-level actions (assignment, AI/human mode, read state, free-text send,
 // AI order draft) - all RBAC'd inside the service (lead-scope OR the conversation's own assignee,
