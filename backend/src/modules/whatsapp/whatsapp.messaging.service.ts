@@ -15,6 +15,7 @@ import type { WhatsAppProvider } from "./whatsapp.provider.js";
 import { getMetaWhatsAppProvider } from "./whatsapp.meta.factory.js";
 import { PROVIDER_DISPLAY_NAMES } from "./whatsapp.freetext.service.js";
 import { renderTemplateBody } from "./whatsapp.template.variables.js";
+import { metaErrorCode } from "./whatsapp.marketing-limit.js";
 import type { OrderConfirmationTestResult, PreviewTemplateInput, SendOrderConfirmationTestInput, SendTemplateInput, TemplatePreviewResult } from "./whatsapp.messaging.types.js";
 import { redactSecrets } from "./whatsapp.redact.js";
 import { resolveTemplateVariables, withoutRepeatedCurrencySign, type TemplateVariableField, type VariableResolutionContext } from "./whatsapp.variable-resolver.js";
@@ -409,6 +410,8 @@ class WhatsAppMessagingService {
           failedAt: sendError ? now : null,
           // Defense in depth: every provider adapter redacts its own errors, and whatever reaches storage is checked once more.
           errorMessage: sendError ? redactSecrets(sendError.message) : null,
+          // Meta's own numeric code (e.g. 131049), exactly as returned, so the failure can be recognised without parsing text.
+          errorCode: sendError ? metaErrorCode(sendError.raw) : null,
         },
       ],
       skipDuplicates: true,

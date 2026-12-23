@@ -6,7 +6,7 @@ import type { LeadListParams } from "./lead.types";
 /** The complete All Leads filter, exactly as the list applies it (AI Agent filters included). */
 export type LeadBulkFilter = Omit<LeadListParams, "page" | "limit">;
 
-export type LeadBulkRecipientClass = "READY" | "MISSING_VARIABLE" | "INVALID_PHONE" | "OPTED_OUT" | "CUSTOMER_DEACTIVATED" | "DUPLICATE_PHONE" | "RECENTLY_SENT";
+export type LeadBulkRecipientClass = "READY" | "MISSING_VARIABLE" | "INVALID_PHONE" | "OPTED_OUT" | "CUSTOMER_DEACTIVATED" | "DUPLICATE_PHONE" | "RECENTLY_SENT" | "MARKETING_LIMITED";
 
 export interface LeadBulkSelection {
   leadIds?: string[];
@@ -47,7 +47,7 @@ export interface LeadBulkProgress {
   completedAt: string | null;
   failureReason: string | null;
   pausedUntil: string | null;
-  counts: { total: number; pending: number; submitted: number; delivered: number; read: number; failed: number; skipped: number };
+  counts: { total: number; pending: number; submitted: number; delivered: number; read: number; failed: number; skipped: number; /** Of the failed: Meta refused with error 131049 ("Not delivered – Meta marketing limit"). */ marketingLimited?: number };
   reasons: { reason: string; count: number }[];
 }
 
@@ -59,6 +59,9 @@ export interface LeadBulkRecipientRow {
   mobile: string | null;
   status: LeadBulkDisplayStatus;
   reason: string | null;
+  errorCode?: string | null;
+  /** "Not delivered – Meta marketing limit" when Meta refused the message with error 131049. */
+  notDeliveredLabel?: string | null;
   messageStatus: string | null;
   at: string | null;
 }

@@ -5,6 +5,7 @@ import { ApiError } from "@/utils/apiError.js";
 import { logger } from "@/utils/logger.js";
 import { userFacingReason } from "../../utils/publicErrors.js";
 import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
+import { isMarketingCategory, isMarketingLimitCode, marketingBlockedLeadIds, marketingLimitReason } from "./whatsapp.marketing-limit.js";
 
 // The sender for All Leads bulk jobs. Guarantees:
 //  - PACED: one send at a time, at least SEND_INTERVAL_MS apart (~10 per second), well inside Meta's limits.
@@ -62,10 +63,21 @@ async function settle(db: DbClient, id: string, data: { status: "SENT" | "SKIPPE
   await db.whatsAppCampaignRecipient.update({ where: { id }, data: { status: data.status, ...(data.messageId !== undefined ? { whatsAppMessageId: data.messageId } : {}), failureReason: data.reason ?? null } });
 }
 
-async function sendOne(db: DbClient, messaging: WhatsAppMessagingService, job: { id: string; templateId: string; createdById: string; manualValues: Record<string, string> }, rec: Claimed, now: Date): Promise<Outcome> {
+async function sendOne(db: DbClient, messaging: WhatsAppMessagingService, job: { id: string; templateId: string; createdById: string; manualValues: Record<string, string>; marketing: boolean }, rec: Claimed, now: Date): Promise<Outcome> {
   try {
+    // Meta refused a marketing message to this person (131049) within the last 24 h: do not ask again, just report it. The rest of the job carries on.
+    if (job.marketing && (await marketingBlockedLeadIds(db, [rec.leadId], now)).has(rec.leadId)) {
+      await settle(db, rec.id, { status: "SKIPPED", reason: marketingLimitReason("Meta recently refused a marketing message to this number; it is held back and was not sent again") });
+      return "SKIPPED";
+    }
     const message = await messaging.sendTemplateAsBulk(job.createdById, { leadId: rec.leadId, templateId: job.templateId, manualValues: { ...job.manualValues, ...rec.overrides } });
     if (message.status === "FAILED") {
+      // 131049 is a definite per-recipient refusal: recorded as FAILED with Meta's own words, never retried, never a reason to pause the job (checked before the throttle test on purpose).
+      const stored = await db.whatsAppMessage.findUnique({ where: { id: message.id }, select: { errorCode: true } });
+      if (isMarketingLimitCode(stored?.errorCode)) {
+        await settle(db, rec.id, { status: "FAILED", messageId: message.id, reason: marketingLimitReason(message.errorMessage) });
+        return "FAILED";
+      }
       if (isRateLimited(message.errorMessage)) return "THROTTLED";
       await settle(db, rec.id, { status: "FAILED", messageId: message.id, reason: message.errorMessage ?? "Meta rejected this message" });
       return "FAILED";
@@ -94,12 +106,13 @@ export async function recoverStaleClaims(db: DbClient, now: Date = new Date()): 
   });
   for (const r of stale) {
     const since = new Date((r.attemptedAt ?? now).getTime() - 1000);
-    const message = await db.whatsAppMessage.findFirst({ where: { leadId: r.leadId, templateId: r.campaign.templateId, direction: "OUTBOUND", createdAt: { gte: since } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, status: true, errorMessage: true } });
+    const message = await db.whatsAppMessage.findFirst({ where: { leadId: r.leadId, templateId: r.campaign.templateId, direction: "OUTBOUND", createdAt: { gte: since } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, status: true, errorMessage: true, errorCode: true } });
     if (!message) await settle(db, r.id, { status: "PENDING" }); // never reached the message log: safe to send
     else if (message.status !== "FAILED") {
       await settle(db, r.id, { status: "SENT", messageId: message.id });
       await markDistributorConversation(db, r.leadId, now);
-    } else if (isRateLimited(message.errorMessage) && r.attempts < MAX_ATTEMPTS) await settle(db, r.id, { status: "PENDING" });
+    } else if (isMarketingLimitCode(message.errorCode)) await settle(db, r.id, { status: "FAILED", messageId: message.id, reason: marketingLimitReason(message.errorMessage) });
+    else if (isRateLimited(message.errorMessage) && r.attempts < MAX_ATTEMPTS) await settle(db, r.id, { status: "PENDING" });
     else await settle(db, r.id, { status: "FAILED", messageId: message.id, reason: message.errorMessage ?? "Meta rejected this message" });
   }
   return stale.length;
@@ -129,7 +142,7 @@ export async function tickLeadBulk(db: DbClient = prisma, deps: WorkerDeps = {})
 
   result.recovered = await recoverStaleClaims(db, now());
 
-  const jobs = await db.whatsAppCampaign.findMany({ where: { kind: "LEAD_BULK", status: "RUNNING" }, orderBy: { createdAt: "asc" }, select: { id: true, templateId: true, createdById: true, config: true, pausedUntil: true, backoffStep: true, template: { select: { status: true, name: true } } } });
+  const jobs = await db.whatsAppCampaign.findMany({ where: { kind: "LEAD_BULK", status: "RUNNING" }, orderBy: { createdAt: "asc" }, select: { id: true, templateId: true, createdById: true, config: true, pausedUntil: true, backoffStep: true, template: { select: { status: true, name: true, category: true } } } });
   const started = now().getTime();
 
   for (const job of jobs) {
@@ -151,7 +164,7 @@ export async function tickLeadBulk(db: DbClient = prisma, deps: WorkerDeps = {})
     }
 
     const cfg = (job.config as { manualValues?: Record<string, string> } | null) ?? {};
-    const ctx = { id: job.id, templateId: job.templateId, createdById: job.createdById, manualValues: cfg.manualValues ?? {} };
+    const ctx = { id: job.id, templateId: job.templateId, createdById: job.createdById, manualValues: cfg.manualValues ?? {}, marketing: isMarketingCategory(job.template.category) };
     let step = job.backoffStep;
     let handled = 0;
 
