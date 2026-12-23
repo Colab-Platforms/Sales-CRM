@@ -17,6 +17,9 @@ import type { LeadBulkPreview, LeadBulkProgress, LeadBulkRecipientClass, LeadBul
 
 const PREVIEW_DEBOUNCE_MS = 400;
 
+/** What a recipient Meta refused with error 131049 is called everywhere in the UI. */
+export const MARKETING_LIMIT_LABEL = "Not delivered – Meta marketing limit";
+
 export const CLASS_LABELS: Record<LeadBulkRecipientClass, string> = {
   READY: "Ready",
   MISSING_VARIABLE: "Missing information",
@@ -25,6 +28,7 @@ export const CLASS_LABELS: Record<LeadBulkRecipientClass, string> = {
   CUSTOMER_DEACTIVATED: "Deactivated",
   DUPLICATE_PHONE: "Duplicate phone number",
   RECENTLY_SENT: "Sent this template in the last 24 hours",
+  MARKETING_LIMITED: "Not delivered – Meta marketing limit (held back for 24 hours)",
 };
 
 /** The numbers shown while and after a job runs. "Submitted" means Meta accepted the message - it is NOT the same as delivered; delivered and read come from Meta's later status updates. */
@@ -36,6 +40,7 @@ export function progressLines(c: LeadBulkProgress["counts"]): { label: string; v
     { label: "Delivered", value: c.delivered, hint: "Confirmed delivered by WhatsApp" },
     { label: "Read", value: c.read, hint: "Opened by the recipient" },
     { label: "Failed", value: c.failed, hint: "Rejected, or reported failed by Meta" },
+    ...(c.marketingLimited ? [{ label: MARKETING_LIMIT_LABEL, value: c.marketingLimited, hint: "Meta declined these marketing messages (error 131049); each is held back for 24 hours and not retried" }] : []),
     { label: "Skipped", value: c.skipped, hint: "Not sent (see reasons)" },
   ];
 }
@@ -345,7 +350,7 @@ function ProgressPanel({
   error: string | null;
   failedView: "FAILED" | "SKIPPED";
   onFailedView: (v: "FAILED" | "SKIPPED") => void;
-  rows: { leadId: string; name: string; mobile: string | null; reason: string | null }[];
+  rows: { leadId: string; name: string; mobile: string | null; reason: string | null; notDeliveredLabel?: string | null }[];
   canCancel: boolean;
   cancelling: boolean;
   onCancel: () => void;
@@ -401,7 +406,7 @@ function ProgressPanel({
             {rows.map((r) => (
               <li key={r.leadId} className="flex justify-between gap-3 border-b px-2 py-1 last:border-b-0">
                 <span className="truncate font-medium">{r.name || r.mobile || "(no name)"}</span>
-                <span className="shrink-0 text-muted-foreground">{r.reason ?? "—"}</span>
+                <span className="shrink-0 text-muted-foreground" title={r.reason ?? undefined} data-testid={r.notDeliveredLabel ? "marketing-limit-status" : undefined}>{r.notDeliveredLabel ?? r.reason ?? "—"}</span>
               </li>
             ))}
             {rows.length === 0 ? <li className="px-2 py-1 text-muted-foreground">None</li> : null}

@@ -4,7 +4,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { LeadSelectionToolbar } from "./lead-selection-toolbar";
-import { CLASS_LABELS, processedShare, progressLines } from "./bulk-whatsapp-dialog";
+import { CLASS_LABELS, MARKETING_LIMIT_LABEL, processedShare, progressLines } from "./bulk-whatsapp-dialog";
 import { bulkMessageFilterOf, idFilterOf } from "@/lib/lead-filter";
 import { INBOX_VIEWS } from "@/components/whatsapp/inbox/whatsapp-inbox-view";
 import { ConversationListItem } from "@/components/whatsapp/inbox/conversation-list-item";
@@ -61,7 +61,13 @@ describe("progress", () => {
     assert.equal(processedShare({ ...counts, total: 0, pending: 0 }), 0);
   });
   it("every exclusion has a plain label", () => {
-    for (const k of ["MISSING_VARIABLE", "INVALID_PHONE", "OPTED_OUT", "DUPLICATE_PHONE", "RECENTLY_SENT"] as const) assert.ok(CLASS_LABELS[k].length > 3);
+    for (const k of ["MISSING_VARIABLE", "INVALID_PHONE", "OPTED_OUT", "DUPLICATE_PHONE", "RECENTLY_SENT", "MARKETING_LIMITED"] as const) assert.ok(CLASS_LABELS[k].length > 3);
+  });
+  it("Meta's marketing limit (131049) gets its own clear status line, only when there are such messages", () => {
+    assert.equal(MARKETING_LIMIT_LABEL, "Not delivered \u2013 Meta marketing limit");
+    assert.ok(!progressLines(counts).some((l) => l.label === MARKETING_LIMIT_LABEL));
+    const line = progressLines({ ...counts, marketingLimited: 2 }).find((l) => l.label === MARKETING_LIMIT_LABEL);
+    assert.equal(line?.value, 2);
   });
 });
 
