@@ -12,6 +12,7 @@ import WhatsAppMessagingService, { TEMPLATE_STATUS_MESSAGES } from "./whatsapp.m
 import { ORDER_ONLY_VARIABLES, classifyVariable, resolveTemplateVariables } from "./whatsapp.variable-resolver.js";
 import { renderTemplateBody } from "./whatsapp.template.variables.js";
 import { MAX_JOB_RECIPIENTS } from "./whatsapp.lead-bulk.types.js";
+import { MARKETING_LIMIT_LABEL, META_MARKETING_LIMIT_CODE, isMarketingCategory, isMarketingLimitCode, marketingBlockedLeadIds, marketingLimitReason } from "./whatsapp.marketing-limit.js";
 import type { LeadBulkCreateInput, LeadBulkDisplayStatus, LeadBulkInput, LeadBulkPreview, LeadBulkProgress, LeadBulkRecipientClass, LeadBulkRecipientPlan, LeadBulkRecipientRow } from "./whatsapp.lead-bulk.types.js";
 
 // Bulk template sending from All Leads. This file decides WHO gets WHAT (resolve the selection with the list's own query, classify every lead, never send a half-filled message) and records the job.
@@ -22,7 +23,7 @@ const AFFECTED_LIMIT = 200;
 const SAMPLE_COUNT = 3;
 const CHUNK = 1000;
 
-const EMPTY_SUMMARY: Record<LeadBulkRecipientClass, number> = { READY: 0, MISSING_VARIABLE: 0, INVALID_PHONE: 0, OPTED_OUT: 0, CUSTOMER_DEACTIVATED: 0, DUPLICATE_PHONE: 0, RECENTLY_SENT: 0 };
+const EMPTY_SUMMARY: Record<LeadBulkRecipientClass, number> = { READY: 0, MISSING_VARIABLE: 0, INVALID_PHONE: 0, OPTED_OUT: 0, CUSTOMER_DEACTIVATED: 0, DUPLICATE_PHONE: 0, RECENTLY_SENT: 0, MARKETING_LIMITED: 0 };
 
 const chunks = <T>(items: T[], n = CHUNK): T[][] => {
   const out: T[][] = [];
@@ -98,6 +99,8 @@ export class WhatsAppLeadBulkService {
         this.db.whatsAppMessage.findMany({ where: { leadId: { in: part }, templateId: template.id, direction: "OUTBOUND", status: { not: "FAILED" }, createdAt: { gte: recentSince } }, select: { leadId: true }, distinct: ["leadId"] }),
       ]);
       const opted = new Set(optedOut.map((o) => o.leadId));
+      // Meta refused a marketing message to these numbers in the last 24 h (error 131049): they are not asked again, and nothing resends them by itself later - a later send is a new one that is checked again here.
+      const limited = isMarketingCategory(template.category) ? await marketingBlockedLeadIds(this.db, part, this.now()) : new Set<string>();
       const recentIds = new Set(recent.map((r) => r.leadId));
 
       for (const lead of leads) {
@@ -110,6 +113,7 @@ export class WhatsAppLeadBulkService {
         else if (!lead.normalizedMobile) skip("INVALID_PHONE", "No valid WhatsApp/mobile number on file");
         else if (opted.has(lead.id)) skip("OPTED_OUT", "Opted out of WhatsApp messages");
         else if (recentIds.has(lead.id)) skip("RECENTLY_SENT", "This template was already sent to this lead in the last 24 hours");
+        else if (limited.has(lead.id)) skip("MARKETING_LIMITED", marketingLimitReason("Meta recently refused a marketing message to this number; it can be tried again after 24 hours"));
         else {
           const phone = normalizeMobile(lead.normalizedMobile) ?? lead.normalizedMobile;
           const first = seenPhone.get(phone);
@@ -212,7 +216,7 @@ export class WhatsAppLeadBulkService {
   async getProgress(user: AuthUser, id: string): Promise<LeadBulkProgress> {
     const job = await this.loadJobFor(user, id);
     const r = (where: Prisma.WhatsAppCampaignRecipientWhereInput) => this.db.whatsAppCampaignRecipient.count({ where: { campaignId: id, ...where } });
-    const [total, pending, skipped, recipientFailed, submitted, delivered, read, messageFailed, reasonRows] = await Promise.all([
+    const [total, pending, skipped, recipientFailed, submitted, delivered, read, messageFailed, reasonRows, marketingLimited] = await Promise.all([
       r({}),
       r({ status: { in: ["PENDING", "CLAIMED"] } }),
       r({ status: "SKIPPED" }),
@@ -222,6 +226,7 @@ export class WhatsAppLeadBulkService {
       r({ whatsAppMessage: { status: "READ" } }),
       r({ status: "SENT", whatsAppMessage: { status: "FAILED" } }),
       this.db.whatsAppCampaignRecipient.groupBy({ by: ["failureReason"], where: { campaignId: id, status: { in: ["SKIPPED", "FAILED"] }, failureReason: { not: null } }, _count: { _all: true }, orderBy: { _count: { failureReason: "desc" } }, take: 8 }),
+      r({ whatsAppMessage: { status: "FAILED", errorCode: META_MARKETING_LIMIT_CODE } }),
     ]);
     return {
       id: job.id,
@@ -233,7 +238,7 @@ export class WhatsAppLeadBulkService {
       completedAt: job.completedAt?.toISOString() ?? null,
       failureReason: job.failureReason,
       pausedUntil: job.pausedUntil && job.pausedUntil > this.now() ? job.pausedUntil.toISOString() : null,
-      counts: { total, pending, submitted, delivered, read, failed: recipientFailed + messageFailed, skipped },
+      counts: { total, pending, submitted, delivered, read, failed: recipientFailed + messageFailed, skipped, marketingLimited },
       reasons: reasonRows.map((g) => ({ reason: g.failureReason ?? "", count: g._count._all })),
     };
   }
@@ -261,18 +266,21 @@ export class WhatsAppLeadBulkService {
         orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
-        select: { leadId: true, status: true, failureReason: true, attemptedAt: true, lead: { select: { firstName: true, lastName: true, mobile: true, normalizedMobile: true } }, whatsAppMessage: { select: { status: true, errorMessage: true, sentAt: true } } },
+        select: { leadId: true, status: true, failureReason: true, attemptedAt: true, lead: { select: { firstName: true, lastName: true, mobile: true, normalizedMobile: true } }, whatsAppMessage: { select: { status: true, errorMessage: true, errorCode: true, sentAt: true } } },
       }),
     ]);
     const items: LeadBulkRecipientRow[] = rows.map((row) => {
       const m = row.whatsAppMessage?.status ?? null;
       const status: LeadBulkDisplayStatus = row.status === "SKIPPED" ? "SKIPPED" : row.status === "FAILED" || m === "FAILED" ? "FAILED" : m === "DELIVERED" ? "DELIVERED" : m === "READ" ? "READ" : row.status === "SENT" ? "SUBMITTED" : "PENDING";
+      const limit = m === "FAILED" && isMarketingLimitCode(row.whatsAppMessage?.errorCode);
       return {
         leadId: row.leadId,
         name: fullName(row.lead.firstName, row.lead.lastName),
         mobile: row.lead.mobile ?? row.lead.normalizedMobile,
         status,
-        reason: row.failureReason ?? (m === "FAILED" ? (row.whatsAppMessage?.errorMessage ?? "Meta reported the message as failed") : null),
+        reason: row.failureReason ?? (limit ? marketingLimitReason(row.whatsAppMessage?.errorMessage) : m === "FAILED" ? (row.whatsAppMessage?.errorMessage ?? "Meta reported the message as failed") : null),
+        errorCode: row.whatsAppMessage?.errorCode ?? null,
+        notDeliveredLabel: limit ? MARKETING_LIMIT_LABEL : null,
         messageStatus: m,
         at: (row.whatsAppMessage?.sentAt ?? row.attemptedAt)?.toISOString() ?? null,
       };

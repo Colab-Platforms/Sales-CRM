@@ -17,6 +17,8 @@ import type { WhatsAppProvider } from "./whatsapp.provider.js";
 import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
 import WhatsAppLeadBulkService from "./whatsapp.lead-bulk.service.js";
 import { STALE_CLAIM_MS, backoffMs, tickLeadBulk } from "./whatsapp.lead-bulk.worker.js";
+import WhatsAppService from "./whatsapp.service.js";
+import { MARKETING_LIMIT_LABEL } from "./whatsapp.marketing-limit.js";
 
 if (!/127\.0\.0\.1:5544\/crm_iso$/.test(process.env.DATABASE_URL ?? "")) throw new Error("GUARD: this test only runs against the isolated database");
 
@@ -65,11 +67,14 @@ interface Fake {
   calls: { to: string; params: string[] }[];
   failFor: Map<string, string>;
   throttleOnce: { left: number };
+  /** Numbers Meta refuses with error 131049 (marketing limit), as the real HTTP 400 envelope. */
+  limitFor: Set<string>;
 }
 function fakeMeta(): Fake {
   const calls: Fake["calls"] = [];
   const failFor = new Map<string, string>();
   const throttleOnce = { left: 0 };
+  const limitFor = new Set<string>();
   const provider: WhatsAppProvider = {
     id: "META",
     sendTemplateMessage: async (input) => {
@@ -78,6 +83,7 @@ function fakeMeta(): Fake {
         throttleOnce.left--;
         throw new WhatsAppSendError("Meta Cloud API rejected the template message (HTTP 429): rate limit hit", undefined, false);
       }
+      if (limitFor.has(input.to)) throw new WhatsAppSendError("Meta Cloud API rejected the template message (HTTP 400): (#131049) This message was not delivered to maintain healthy ecosystem engagement. — code 131049", { error: { message: "(#131049) This message was not delivered to maintain healthy ecosystem engagement.", type: "OAuthException", code: 131049, fbtrace_id: "TRACE1" } }, false);
       const fail = failFor.get(input.to);
       if (fail) throw new WhatsAppSendError(fail, undefined, false);
       return { providerMessageId: `wamid-${uid()}`, raw: {} };
@@ -87,7 +93,7 @@ function fakeMeta(): Fake {
     parseDeliveryStatusWebhook: () => [],
     listTemplates: async () => ({ supported: false, reason: "n/a" }),
   };
-  return { provider, calls, failFor, throttleOnce };
+  return { provider, calls, failFor, throttleOnce, limitFor };
 }
 const messagingFor = (f: Fake) => new WhatsAppMessagingService(prisma, () => null, async () => f.provider);
 const svcFor = (f: Fake) => new WhatsAppLeadBulkService(prisma, messagingFor(f));
@@ -444,5 +450,149 @@ describe("a bulk job", () => {
     const campaigns = await call("admin", "GET", "/whatsapp/campaigns?pageSize=100");
     assert.equal(campaigns.status, 200);
     assert.ok(!JSON.stringify(campaigns.json).includes(job.id));
+  });
+});
+
+describe("Meta error 131049 (marketing limit)", () => {
+  // The worker sweeps every RUNNING bulk job; earlier tests leave some unprocessed, so settle them before counting this suite's provider calls.
+  before(async () => {
+    await prisma.whatsAppCampaignRecipient.updateMany({ where: { status: { in: ["PENDING", "CLAIMED"] }, campaign: { kind: "LEAD_BULK", status: "RUNNING", createdById: { in: Object.values(ids) } } }, data: { status: "SKIPPED", failureReason: "test cleanup" } });
+    await prisma.whatsAppCampaign.updateMany({ where: { kind: "LEAD_BULK", status: "RUNNING", createdById: { in: Object.values(ids) } }, data: { status: "CANCELLED", cancelledAt: new Date() } });
+  });
+
+  const phoneOf = async (leadId: string) => (await prisma.lead.findUniqueOrThrow({ where: { id: leadId }, select: { normalizedMobile: true } })).normalizedMobile!;
+
+  it("a refused recipient is FAILED with Meta's exact code and words, never retried, never marked delivered, and the rest of the campaign is sent", async () => {
+    const f = fakeMeta();
+    const t = await makeTemplate();
+    const u = asUser("admin", Role.ADMIN);
+    const leads: string[] = [];
+    for (let i = 0; i < 5; i++) leads.push(await makeLead({ firstName: `M${i}` }));
+    f.limitFor.add(await phoneOf(leads[1]!));
+    const job = await svcFor(f).createJob(u, { leadIds: leads, templateId: t.id, idempotencyKey: uid() });
+    const r = await tickLeadBulk(prisma, { messaging: messagingFor(f), sleep: noSleep, intervalMs: 0 });
+    assert.equal(r.throttled, 0, "not treated as a rate limit");
+    assert.deepEqual(f.calls.map((c) => c.to).sort(), (await Promise.all(leads.map(phoneOf))).sort(), "asked Meta exactly once per recipient: no immediate retry");
+
+    const p = await svcFor(f).getProgress(u, job.id);
+    assert.equal(p.status, "COMPLETED", "the campaign kept running for everyone else");
+    assert.equal(p.pausedUntil, null, "and was not paused");
+    assert.deepEqual({ submitted: p.counts.submitted, failed: p.counts.failed, marketingLimited: p.counts.marketingLimited, delivered: p.counts.delivered }, { submitted: 4, failed: 1, marketingLimited: 1, delivered: 0 });
+
+    const msg = await prisma.whatsAppMessage.findFirstOrThrow({ where: { leadId: leads[1]! }, select: { id: true, status: true, errorCode: true, errorMessage: true, failedAt: true, deliveredAt: true, sentAt: true } });
+    assert.equal(msg.status, "FAILED");
+    assert.equal(msg.errorCode, "131049");
+    assert.match(msg.errorMessage ?? "", /131049/);
+    assert.match(msg.errorMessage ?? "", /not delivered to maintain healthy ecosystem engagement/);
+    assert.ok(msg.failedAt && !msg.deliveredAt && !msg.sentAt);
+    assert.equal(await prisma.activity.count({ where: { leadId: leads[1]!, type: "WHATSAPP_FAILED" } }), 1, "audit trail written");
+
+    const rec = await prisma.whatsAppCampaignRecipient.findFirstOrThrow({ where: { campaignId: job.id, leadId: leads[1]! }, select: { status: true, whatsAppMessageId: true, failureReason: true } });
+    assert.equal(rec.status, "FAILED");
+    assert.equal(rec.whatsAppMessageId, msg.id, "message id preserved on the recipient");
+    assert.ok(rec.failureReason?.startsWith(MARKETING_LIMIT_LABEL));
+
+    const rows = await svcFor(f).listRecipients(u, job.id, { page: 1, pageSize: 10, status: "FAILED" });
+    assert.equal(rows.items.length, 1);
+    assert.equal(rows.items[0]!.notDeliveredLabel, "Not delivered \u2013 Meta marketing limit");
+    assert.equal(rows.items[0]!.errorCode, "131049");
+    assert.equal(rows.items[0]!.status, "FAILED");
+    assert.equal(await prisma.whatsAppConversation.findUnique({ where: { leadId: leads[1]! }, select: { id: true } }), null, "no conversation / distributor flag for an undelivered message");
+
+    // more sweeps never touch it again
+    await tickLeadBulk(prisma, { messaging: messagingFor(f), sleep: noSleep, intervalMs: 0 });
+    assert.equal(f.calls.length, 5);
+  });
+
+  it("the same refusal arriving as a Meta status webhook keeps the message id, webhook status and audit trail, and is shown the same way", async () => {
+    const f = fakeMeta();
+    const t = await makeTemplate();
+    const u = asUser("admin", Role.ADMIN);
+    const leads = [await makeLead({ firstName: "W0" }), await makeLead({ firstName: "W1" })];
+    const job = await svcFor(f).createJob(u, { leadIds: leads, templateId: t.id, idempotencyKey: uid() });
+    await tickLeadBulk(prisma, { messaging: messagingFor(f), sleep: noSleep, intervalMs: 0 });
+    const before = await prisma.whatsAppMessage.findFirstOrThrow({ where: { leadId: leads[0]! }, select: { id: true, providerMessageId: true } });
+
+    const wa = new WhatsAppService(prisma);
+    const event = { providerMessageId: before.providerMessageId!, status: "FAILED" as const, timestamp: new Date(), errorCode: "131049", errorMessage: "Message undeliverable \u2014 This message was not delivered to maintain healthy ecosystem engagement \u2014 code 131049" };
+    await wa.recordStatusUpdate("META", event);
+    await wa.recordStatusUpdate("META", event); // Meta redelivers webhooks
+
+    const after = await prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: before.id }, select: { id: true, providerMessageId: true, status: true, errorCode: true, errorMessage: true, failedAt: true, deliveredAt: true, sentAt: true } });
+    assert.equal(after.providerMessageId, before.providerMessageId, "provider message id preserved");
+    assert.equal(after.status, "FAILED");
+    assert.equal(after.errorCode, "131049");
+    assert.match(after.errorMessage ?? "", /healthy ecosystem engagement/);
+    assert.ok(after.failedAt && after.sentAt && !after.deliveredAt, "sent time kept; never marked delivered");
+    assert.equal(await prisma.activity.count({ where: { leadId: leads[0]!, type: "WHATSAPP_FAILED" } }), 1, "one audit entry, not one per redelivery");
+
+    const p = await svcFor(f).getProgress(u, job.id);
+    assert.deepEqual({ submitted: p.counts.submitted, delivered: p.counts.delivered, failed: p.counts.failed, marketingLimited: p.counts.marketingLimited }, { submitted: 1, delivered: 0, failed: 1, marketingLimited: 1 });
+    const rows = await svcFor(f).listRecipients(u, job.id, { page: 1, pageSize: 10, status: "FAILED" });
+    assert.equal(rows.items[0]!.notDeliveredLabel, MARKETING_LIMIT_LABEL);
+    assert.match(rows.items[0]!.reason ?? "", new RegExp(`^${MARKETING_LIMIT_LABEL}`));
+  });
+
+  it("the recipient is held back from marketing sends for 24 h, is re-checked (not auto-resent) afterwards, and the template stays MARKETING", async () => {
+    const f = fakeMeta();
+    const t = await makeTemplate();
+    const u = asUser("admin", Role.ADMIN);
+    const leads = [await makeLead({ firstName: "B0" }), await makeLead({ firstName: "B1" }), await makeLead({ firstName: "B2" })];
+    const blockedPhone = await phoneOf(leads[0]!);
+    f.limitFor.add(blockedPhone);
+    await svcFor(f).createJob(u, { leadIds: [leads[0]!], templateId: t.id, idempotencyKey: uid() });
+    await tickLeadBulk(prisma, { messaging: messagingFor(f), sleep: noSleep, intervalMs: 0 });
+    f.limitFor.clear();
+
+    // a new send within 24 h: that lead is listed with the reason and not asked again; others are ready
+    const pv = await svcFor(f).preview(u, { leadIds: leads, templateId: t.id });
+    assert.equal(pv.summary.MARKETING_LIMITED, 1);
+    assert.equal(pv.summary.READY, 2);
+    assert.match(pv.affected.find((a) => a.leadId === leads[0])!.reason, new RegExp(`^${MARKETING_LIMIT_LABEL}`));
+    const callsBefore = f.calls.length;
+    const job2 = await svcFor(f).createJob(u, { leadIds: leads, templateId: t.id, idempotencyKey: uid() });
+    await tickLeadBulk(prisma, { messaging: messagingFor(f), sleep: noSleep, intervalMs: 0 });
+    assert.equal(f.calls.length - callsBefore, 2, "only the two eligible leads were sent to");
+    assert.ok(!f.calls.slice(callsBefore).some((c) => c.to === blockedPhone), "the held-back number was not contacted");
+    assert.equal((await svcFor(f).getProgress(u, job2.id)).counts.skipped, 1);
+
+    // blocked after the job was created (e.g. by another campaign): the worker re-checks before sending
+    const late = await makeLead({ firstName: "B3" });
+    const t2 = await makeTemplate();
+    const job3 = await svcFor(f).createJob(u, { leadIds: [late], templateId: t2.id, idempotencyKey: uid() });
+    await prisma.whatsAppMessage.create({ data: { provider: "META", direction: "OUTBOUND", messageType: "TEMPLATE", status: "FAILED", leadId: late, templateId: t.id, errorCode: "131049", errorMessage: "code 131049", failedAt: new Date() } });
+    const c3 = f.calls.length;
+    await tickLeadBulk(prisma, { messaging: messagingFor(f), sleep: noSleep, intervalMs: 0 });
+    assert.equal(f.calls.length, c3, "not sent");
+    const late3 = await svcFor(f).listRecipients(u, job3.id, { page: 1, pageSize: 10, status: "SKIPPED" });
+    assert.match(late3.items[0]!.reason ?? "", new RegExp(`^${MARKETING_LIMIT_LABEL}`));
+
+    // a non-marketing template is not affected by the block
+    const util = await makeTemplate({ category: "UTILITY" });
+    assert.equal((await svcFor(f).preview(u, { leadIds: [leads[0]!], templateId: util.id })).summary.READY, 1);
+
+    // after 24 h the hold lapses, but nothing resends by itself: only a new, explicit send, which is checked again
+    await prisma.whatsAppMessage.updateMany({ where: { leadId: leads[0]!, errorCode: "131049" }, data: { failedAt: new Date(Date.now() - 25 * 3600_000) } });
+    const c4 = f.calls.length;
+    await tickLeadBulk(prisma, { messaging: messagingFor(f), sleep: noSleep, intervalMs: 0 });
+    assert.equal(f.calls.length, c4, "no automatic resend");
+    assert.equal((await svcFor(f).preview(u, { leadIds: [leads[0]!], templateId: t.id })).summary.READY, 1, "eligible again, through the normal checks");
+    assert.equal((await prisma.whatsAppTemplate.findUniqueOrThrow({ where: { id: t.id }, select: { category: true } })).category, "MARKETING", "the template category is never changed");
+  });
+
+  it("a crash right after Meta's 131049 does not send the recipient again", async () => {
+    const f = fakeMeta();
+    const t = await makeTemplate();
+    const u = asUser("admin", Role.ADMIN);
+    const lead = await makeLead({ firstName: "C0" });
+    const job = await svcFor(f).createJob(u, { leadIds: [lead], templateId: t.id, idempotencyKey: uid() });
+    const long = new Date(Date.now() - STALE_CLAIM_MS - 60_000);
+    const failed = await prisma.whatsAppMessage.create({ data: { provider: "META", direction: "OUTBOUND", messageType: "TEMPLATE", status: "FAILED", leadId: lead, templateId: t.id, errorCode: "131049", errorMessage: "code 131049", failedAt: new Date(long.getTime() + 500), createdAt: new Date(long.getTime() + 500) } });
+    await prisma.whatsAppCampaignRecipient.updateMany({ where: { campaignId: job.id, leadId: lead }, data: { status: "CLAIMED", attemptedAt: long, attempts: 1 } });
+    await tickLeadBulk(prisma, { messaging: messagingFor(f), sleep: noSleep, intervalMs: 0 });
+    assert.equal(f.calls.length, 0);
+    const rec = await prisma.whatsAppCampaignRecipient.findFirstOrThrow({ where: { campaignId: job.id, leadId: lead }, select: { status: true, whatsAppMessageId: true, failureReason: true } });
+    assert.deepEqual({ status: rec.status, id: rec.whatsAppMessageId }, { status: "FAILED", id: failed.id });
+    assert.ok(rec.failureReason?.startsWith(MARKETING_LIMIT_LABEL));
   });
 });

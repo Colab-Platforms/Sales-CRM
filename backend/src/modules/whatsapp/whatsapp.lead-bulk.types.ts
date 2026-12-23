@@ -8,7 +8,7 @@ export type LeadBulkFilter = Partial<Omit<ListLeadsQuery, "page" | "limit">>;
 
 export const MAX_JOB_RECIPIENTS = 5000;
 
-export type LeadBulkRecipientClass = "READY" | "MISSING_VARIABLE" | "INVALID_PHONE" | "OPTED_OUT" | "CUSTOMER_DEACTIVATED" | "DUPLICATE_PHONE" | "RECENTLY_SENT";
+export type LeadBulkRecipientClass = "READY" | "MISSING_VARIABLE" | "INVALID_PHONE" | "OPTED_OUT" | "CUSTOMER_DEACTIVATED" | "DUPLICATE_PHONE" | "RECENTLY_SENT" | "MARKETING_LIMITED";
 
 export interface LeadBulkInput {
   /** Exactly one of these. `filter` = every lead the caller may see that matches it, across all pages. */
@@ -75,6 +75,8 @@ export interface LeadBulkProgress {
     read: number;
     failed: number;
     skipped: number;
+    /** Of the failed: messages Meta refused with error 131049 ("Not delivered – Meta marketing limit"). */
+    marketingLimited: number;
   };
   /** Top reasons for skipped / failed recipients. */
   reasons: { reason: string; count: number }[];
@@ -86,6 +88,10 @@ export interface LeadBulkRecipientRow {
   mobile: string | null;
   status: LeadBulkDisplayStatus;
   reason: string | null;
+  /** Meta's own error code for a failed message, as reported (e.g. "131049"). */
+  errorCode: string | null;
+  /** "Not delivered – Meta marketing limit" when Meta refused the message with error 131049; otherwise null. */
+  notDeliveredLabel: string | null;
   messageStatus: string | null;
   at: string | null;
 }
