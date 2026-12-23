@@ -22,6 +22,7 @@ function fakeDb(overrides: { leads?: any[] } = {}) {
   ];
 
   const db = {
+    whatsAppFollowupRun: { async findFirst() { return null; } },
     whatsAppConversation: {
       async findUnique({ where, select }: any) {
         const row = conversations.find((c) => c.leadId === where.leadId);

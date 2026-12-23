@@ -419,6 +419,12 @@ function ConversationDetailPanel({ leadId, onBack }: { leadId: string; onBack: (
           </div>
         </div>
 
+        {conversation.data?.followup && ["BLOCKED", "FAILED", "SKIPPED"].includes(conversation.data.followup.status) ? (
+          <p data-testid="followup-note" className="border-b bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+            Distributor information was {conversation.data.followup.status === "SKIPPED" ? "not sent again" : conversation.data.followup.status === "FAILED" ? "not delivered" : "not sent"}: {conversation.data.followup.reason ?? "no reason recorded"}
+          </p>
+        ) : null}
+
         <div className="min-h-0 flex-1">
           <ConversationChat leadId={leadId} onReply={handleReply} onCorrect={handleCorrect} />
         </div>

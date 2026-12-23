@@ -58,6 +58,8 @@ model WhatsAppMessage {
   // Actual text content only - never a placeholder/guessed value. Null for a non-text message
   // whose content this foundation does not model in depth (messageType MEDIA/INTERACTIVE/OTHER).
   body         String? @map("body")
+  // A button the customer tapped (a template quick-reply or an interactive button): { kind: "BUTTON_REPLY", text, payload }, exactly as Meta sent it. Null for every other message.
+  interactive  Json?   @map("interactive")
 
   errorCode    String? @map("error_code") @db.VarChar(100)
   errorMessage String? @map("error_message")
@@ -444,4 +446,32 @@ model WhatsAppConversation {
   @@index([mode])
   @@index([distributorSince])
   @@map("whatsapp_conversations")
+}
+
+// A durable automated follow-up triggered by a customer's reply (today: the distributor tapping "Yes, I'm Interested" -> send the Distributor Information template).
+// One row per triggering inbound message (triggerMessageId is unique), so a repeated webhook delivery can never start a second one. Only a PENDING run is ever picked up
+// again; once a send has been attempted (CLAIMED) the run is settled from the message log and never re-sent. A BLOCKED run (template not approved) is never retried.
+model WhatsAppFollowupRun {
+  id String @id @default(uuid()) @db.Uuid
+
+  flow   String @map("flow") @db.VarChar(40)
+  leadId String @map("lead_id") @db.Uuid
+  // The inbound WhatsAppMessage (the button tap) that started this run.
+  triggerMessageId String @unique @map("trigger_message_id") @db.Uuid
+  templateName     String @map("template_name") @db.VarChar(150)
+
+  // PENDING (not tried yet) | CLAIMED (a send is in flight) | SENT | BLOCKED (not allowed to send - see reason) | FAILED | SKIPPED (an identical send already went out)
+  status String  @default("PENDING") @map("status") @db.VarChar(20)
+  reason String? @map("reason")
+
+  outboundMessageId String?   @map("outbound_message_id") @db.Uuid
+  attempts          Int       @default(0) @map("attempts")
+  claimedAt         DateTime? @map("claimed_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@index([leadId, createdAt])
+  @@map("whatsapp_followup_runs")
 }

@@ -30,6 +30,8 @@ export interface WhatsAppMessageHistoryItem {
    *  providerMessageId) the customer actually tapped "reply" on. Null for most inbound messages
    *  (no reply gesture used) and always null for outbound ones - never inferred client-side. */
   replyToProviderMessageId: string | null;
+  /** A button the customer tapped (its label and payload); null for every other message. */
+  interactive: { text: string | null; payload: string | null } | null;
   body: string | null;
   errorMessage: string | null;
   /** Meta's numeric error code (e.g. "131042"), when known - already folded into errorMessage's own

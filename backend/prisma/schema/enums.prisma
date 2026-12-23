@@ -350,6 +350,8 @@ enum ActivityType {
   // transitions only - never invented for a message that was not actually sent/received.
   WHATSAPP_MESSAGE_SENT
   WHATSAPP_MESSAGE_RECEIVED
+  WHATSAPP_DISTRIBUTOR_INTERESTED
+  WHATSAPP_FOLLOWUP_BLOCKED
   WHATSAPP_MESSAGE_EDITED
   WHATSAPP_DELIVERED
   WHATSAPP_READ

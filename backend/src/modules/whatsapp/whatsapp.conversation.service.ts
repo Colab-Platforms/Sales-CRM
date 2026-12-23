@@ -165,6 +165,7 @@ class WhatsAppConversationService {
     if (lead) detail.contact = { name: [lead.firstName, lead.lastName].filter(Boolean).join(" ").trim() || (lead.mobile ?? lead.normalizedMobile ?? "Unknown"), mobile: lead.mobile ?? lead.normalizedMobile, leadNumber: lead.leadNumber };
     // Whether THIS user may create an order from this chat, decided on the server (never inferred from an optional lookup in the browser). Independent of WhatsApp consent and of the payment-options request.
     Object.assign(detail, await this.orderEligibility(user, leadId, lead?.normalizedMobile ?? null));
+    detail.followup = await this.latestFollowup(leadId);
     // One customer = one thread: unread covers every lead that shares this phone, and opening the conversation clears them together (see markRead).
     if (canViewAllWhatsAppConversations(user.role)) {
       const ids = await siblingLeadIds(this.db, leadId);
@@ -200,7 +201,13 @@ class WhatsAppConversationService {
   async getConversationDetail(user: AuthUser, leadId: string): Promise<ConversationDetail> {
     const row = await this.getRowOrThrow(leadId);
     await this.assertAccess(user, leadId, row);
-    return this.toDetail(row);
+    return { ...(await this.toDetail(row)), followup: await this.latestFollowup(leadId) };
+  }
+
+  /** The latest distributor follow-up run of this lead, so the Inbox can say why an information message was not sent. Used by BOTH detail readers (the HTTP route calls viewConversationDetail). */
+  private async latestFollowup(leadId: string): Promise<ConversationDetail["followup"]> {
+    const run = await this.db.whatsAppFollowupRun.findFirst({ where: { leadId }, orderBy: { createdAt: "desc" }, select: { status: true, reason: true, templateName: true, createdAt: true } });
+    return run ? { status: run.status as NonNullable<ConversationDetail["followup"]>["status"], reason: run.reason, templateName: run.templateName, at: run.createdAt } : null;
   }
 
   // Opening a conversation marks it read (the unread count is per conversation), so anyone who may VIEW it may mark it read.

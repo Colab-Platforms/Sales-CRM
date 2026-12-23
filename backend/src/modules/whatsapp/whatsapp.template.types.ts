@@ -24,6 +24,8 @@ export interface TemplateButton {
   dynamic?: boolean;
   /** PHONE_NUMBER only - E.164, validated server-side. */
   phoneNumber?: string;
+  /** QUICK_REPLY only - the stable id sent back to the webhook when the customer taps this button (e.g. DISTRIBUTOR_INTERESTED). Meta takes it at SEND time, not at template creation. */
+  payload?: string;
 }
 
 export interface TemplateComponents {

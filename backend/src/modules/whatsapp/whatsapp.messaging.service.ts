@@ -74,9 +74,9 @@ const ORDER_SELECT = {
 
 type LeadRow = Prisma.LeadGetPayload<{ select: typeof LEAD_SELECT }>;
 type OrderRow = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
-type TemplateRow = { id: string; name: string; provider: string; providerTemplateId: string | null; language: string; body: string; variables: Prisma.JsonValue; status: string };
+type TemplateRow = { id: string; name: string; provider: string; providerTemplateId: string | null; language: string; body: string; variables: Prisma.JsonValue; status: string; components: Prisma.JsonValue };
 
-const TEMPLATE_SELECT = { id: true, name: true, provider: true, providerTemplateId: true, language: true, body: true, variables: true, status: true } satisfies Prisma.WhatsAppTemplateSelect;
+const TEMPLATE_SELECT = { id: true, name: true, provider: true, providerTemplateId: true, language: true, body: true, variables: true, status: true, components: true } satisfies Prisma.WhatsAppTemplateSelect;
 
 // Exported for whatsapp.bulk-send.service.ts, which needs the exact same wording to short-circuit
 // classifying every recipient TEMPLATE_NOT_SENDABLE without calling loadAndResolve per recipient.
@@ -130,6 +130,17 @@ export function assertValidMediaUrl(url: string): void {
   }
 }
 
+/** The stable payload of each quick-reply button that has one, with the button's position in the template. */
+export function quickReplyPayloads(components: Prisma.JsonValue): { index: number; payload: string }[] {
+  const buttons = (components as { buttons?: { type?: string; payload?: string }[] } | null)?.buttons;
+  if (!Array.isArray(buttons)) return [];
+  const out: { index: number; payload: string }[] = [];
+  buttons.forEach((b, index) => {
+    if (b?.type === "QUICK_REPLY" && typeof b.payload === "string" && b.payload.trim()) out.push({ index, payload: b.payload.trim() });
+  });
+  return out;
+}
+
 /** Never the raw number - e.g. "+919876543210" -> "********3210". */
 function maskDestination(mobile: string | null): string {
   if (!mobile) return "-";
@@ -149,7 +160,8 @@ function maskDestination(mobile: string | null): string {
 // API like every other customer-facing send, never through the legacy providers.
 // "bulk" = a durable All Leads bulk send (whatsapp.lead-bulk.*): Meta Cloud API like a user send, but the recipient was already scope-checked when the job was created, and the message is recorded against
 // the user who started the job.
-type SendActor = { kind: "user"; user: AuthUser } | { kind: "system" } | { kind: "agency" } | { kind: "bulk"; sentById: string };
+// "automation" = a follow-up the customer's own reply triggered (whatsapp.followup.*): Meta Cloud API, no signed-in user, recorded as a system message.
+type SendActor = { kind: "user"; user: AuthUser } | { kind: "system" } | { kind: "agency" } | { kind: "bulk"; sentById: string } | { kind: "automation" };
 
 class WhatsAppMessagingService {
   constructor(
@@ -235,6 +247,11 @@ class WhatsAppMessagingService {
   /** The external agency's payment-link send: the same `send()` (APPROVED Meta template only, variables resolved and checked, 30 s duplicate guard, message + activity recorded), as the API key's actor. */
   async sendTemplateAsAgency(input: SendTemplateInput): Promise<WhatsAppMessageSummary> {
     return this.send({ kind: "agency" }, input);
+  }
+
+  /** A follow-up template triggered by the customer's own reply: the same `send()` (APPROVED Meta template only, variables checked, duplicate guard, message + activity recorded), with no user attached. */
+  async sendTemplateAsAutomation(input: SendTemplateInput): Promise<WhatsAppMessageSummary> {
+    return this.send({ kind: "automation" }, input);
   }
 
   /** One recipient of an All Leads bulk job: the same `send()` (APPROVED Meta template only, variables checked, duplicate guard, message + activity recorded), as the user who started the job. */
@@ -352,7 +369,7 @@ class WhatsAppMessagingService {
     let providerMessageId: string | null = null;
     let sendError: WhatsAppSendError | null = null;
     try {
-      const result = await provider.sendTemplateMessage({ to: lead.normalizedMobile, templateName: providerTemplateName, params: positionalParams, paramNames: variableOrder, contactName, media, ...(provider.id === "META" ? { languageCode: template.language } : {}) });
+      const result = await provider.sendTemplateMessage({ to: lead.normalizedMobile, templateName: providerTemplateName, params: positionalParams, paramNames: variableOrder, contactName, media, ...(provider.id === "META" ? { languageCode: template.language, buttonPayloads: quickReplyPayloads(template.components) } : {}) });
       providerMessageId = result.providerMessageId;
     } catch (error) {
       if (error instanceof WhatsAppSendError) sendError = error;

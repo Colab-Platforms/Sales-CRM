@@ -170,6 +170,11 @@ export function MessageBubble({
               Template: {message.template.name}
             </p>
           ) : null}
+          {message.interactive ? (
+            <p data-testid="button-reply-tag" className="mb-0.5 text-[0.7rem] font-medium text-muted-foreground">
+              Tapped a button{message.interactive.payload ? ` · ${message.interactive.payload}` : ""}
+            </p>
+          ) : null}
           {message.media ? <MessageMedia messageId={message.id} media={message.media} /> : null}
           {message.media && !message.body ? null : <p className="whitespace-pre-wrap break-words">{renderBody(bodyText)}</p>}
           <div className="mt-1 flex items-center justify-end gap-1.5">

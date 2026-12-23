@@ -46,6 +46,8 @@ export interface SendTemplateMessageInput {
   /** The template's approved language code (e.g. "en_US", "hi"). Meta requires it to match the approved template;
    *  AiSensy/Gupshup ignore it. */
   languageCode?: string;
+  /** Quick-reply buttons to attach their stable payload to (Meta returns it in the webhook when the customer taps). `index` is the button's position in the template. Meta provider only. */
+  buttonPayloads?: { index: number; payload: string }[];
 }
 
 export interface SendTemplateMessageResult {
@@ -95,6 +97,16 @@ export interface NormalizedIncomingMessage {
   /** The file the customer sent (image / document / audio / video / sticker), as the provider described it: its media id and metadata - never the bytes. Only Meta's parser sets it today;
    *  absent for text and for a media message whose id the provider did not send (then the message is still recorded, with no preview available). */
   media?: InboundMedia | null;
+  /** A button the customer tapped, exactly as the provider reported it (Meta: a template quick-reply `button`, or an interactive `button_reply`). Only Meta's parser sets it. */
+  interactive?: InboundInteractive | null;
+}
+
+export interface InboundInteractive {
+  kind: "BUTTON_REPLY";
+  /** The button's label as shown to the customer. */
+  text: string | null;
+  /** The stable id the CRM attached to the button when it sent it (Meta: `payload` / `button_reply.id`). */
+  payload: string | null;
 }
 
 export type WhatsAppDeliveryStatus = "SENT" | "DELIVERED" | "READ" | "FAILED";

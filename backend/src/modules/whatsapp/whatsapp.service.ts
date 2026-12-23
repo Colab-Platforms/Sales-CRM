@@ -22,6 +22,8 @@ import { legacyMatchCandidates, matchSenderToLead, threadOf } from "./whatsapp.m
 import { normalizeMobile } from "@/lib/leadIdentity.js";
 import LeadService from "../lead/lead.service.js";
 import WhatsAppConversationService from "./whatsapp.conversation.service.js";
+import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
+import { WhatsAppFollowupService, isDistributorInterest, recordDistributorInterest } from "./whatsapp.followup.service.js";
 import WhatsAppOrderConversationService from "./whatsapp.order-conversation.service.js";
 import { buildConversationWhere, buildMessageWhere, mapMessageHistoryItem, scopedMessageWhere, whatsAppReadScope, canViewAllWhatsAppConversations } from "./whatsapp.history.filters.js";
 import type { ConversationListResult, ConversationSummary, ListConversationsQuery, ListMessagesQuery, UnmatchedConversation, WhatsAppMessageHistoryItem, WhatsAppMessageListResult } from "./whatsapp.history.types.js";
@@ -38,6 +40,7 @@ const HISTORY_SELECT = {
   status: true,
   providerMessageId: true,
   replyToProviderMessageId: true,
+  interactive: true,
   body: true,
   errorMessage: true,
   errorCode: true,
@@ -109,6 +112,8 @@ class WhatsAppService {
       const { default: ReportAutomationService } = await import("../report-automation/report-automation.service.js");
       return new ReportAutomationService(this.db).sendPendingOnReply(phone, replyToProviderMessageId, inbound);
     },
+    // Sends the distributor follow-up template after the "Yes, I'm Interested" tap. Injectable so tests use a fake Meta provider and never send anything.
+    private readonly followupMessaging: () => WhatsAppMessagingService = () => new WhatsAppMessagingService(this.db),
   ) {
     this.leadService = new LeadService();
     this.conversationService = new WhatsAppConversationService(this.db);
@@ -542,7 +547,9 @@ class WhatsAppService {
           toNumber: message.to,
           normalizedContact,
           // The text the customer typed with a file (its caption) is the message body; a plain file has none.
-          body: (message.text ?? message.media?.caption)?.slice(0, 4000) ?? null,
+          body: (message.text ?? message.media?.caption ?? message.interactive?.text)?.slice(0, 4000) ?? null,
+          // The button the customer tapped (its label and payload), as Meta sent it.
+          ...(message.interactive ? { interactive: { kind: message.interactive.kind, text: message.interactive.text, payload: message.interactive.payload } } : {}),
           receivedAt: message.timestamp,
           // Real provider-reported reply reference only (Meta's context.id) - null for the large
           // majority of inbound messages, which is expected, not missing data.
@@ -551,7 +558,7 @@ class WhatsAppService {
         select: { id: true },
       });
 
-      if (!leadId) return { leadId: null, conversation: null }; // No phone number at all to match or create from (rare, malformed sender).
+      if (!leadId) return { leadId: null, conversation: null, followupRunId: null }; // No phone number at all to match or create from (rare, malformed sender).
 
       await tx.activity.create({
         data: {
@@ -561,7 +568,7 @@ class WhatsAppService {
           referenceType: REFERENCE_TYPE,
           referenceId: row.id,
           title: "WhatsApp message received",
-          description: (message.text ?? message.media?.caption ?? (message.media ? `${message.media.kind[0]!.toUpperCase()}${message.media.kind.slice(1)} received` : null))?.slice(0, 4000) ?? null,
+          description: (message.text ?? message.media?.caption ?? message.interactive?.text ?? (message.media ? `${message.media.kind[0]!.toUpperCase()}${message.media.kind.slice(1)} received` : null))?.slice(0, 4000) ?? null,
           // The file's details (media id, type, name, checksum) - written in this same transaction, so a repeat delivery skips both. The bytes are never stored.
           ...(message.media ? { metadata: mediaActivityMetadata(message.media) } : {}),
         },
@@ -571,12 +578,30 @@ class WhatsAppService {
       // only ever creates one on a lead's genuinely first message. Scoped to `tx` (not `this.db`) so it
       // shares the same advisory lock/transaction as the match-or-create step above.
       const conversation = await new WhatsAppConversationService(tx).getOrCreateConversation(leadId, provider);
-      return { leadId, conversation };
+
+      // The distributor tapped "Yes, I'm Interested": record it as CRM activity and queue the information follow-up, in this same transaction (so a repeated delivery, dropped above, can never queue a second).
+      let followupRunId: string | null = null;
+      if (provider === "META" && message.interactive) {
+        const replied = message.replyToProviderMessageId ? await tx.whatsAppMessage.findFirst({ where: { provider, providerMessageId: message.replyToProviderMessageId }, select: { templateName: true } }) : null;
+        if (isDistributorInterest(message.interactive, replied?.templateName)) followupRunId = await recordDistributorInterest(tx, { leadId, messageId: row.id, text: message.interactive.text });
+      }
+      return { leadId, conversation, followupRunId };
     });
 
     // A normal text message from the Meta number: if the sender is a Daily Team Report recipient with a held-back report, send it now (see ReportAutomationService.sendPendingOnReply).
     // Runs after the message is committed (so the 24-hour window is open), AFTER the duplicate check above (a repeated webhook delivery never reaches this line), and never blocks or fails the webhook.
     if (provider === "META" && message.messageType === "TEXT") this.releaseHeldReport(message.from, message.replyToProviderMessageId ?? null, { id: message.providerMessageId, at: message.timestamp });
+
+    // Runs after the commit, in the background (never delays or fails the webhook). If the process stops before it finishes, the durable run is resumed by the follow-up sweeper.
+    if (result.followupRunId) {
+      const runId = result.followupRunId;
+      const work: Promise<void> = new Promise<void>((resolve) => setImmediate(resolve))
+        .then(() => new WhatsAppFollowupService(this.db, this.followupMessaging()).processRun(runId))
+        .then(() => undefined)
+        .catch((error) => logger.error("Distributor follow-up processing failed", error instanceof Error ? error.message : String(error)))
+        .finally(() => void pendingBackgroundWork.delete(work));
+      pendingBackgroundWork.add(work);
+    }
 
     if (!result.leadId || !result.conversation) return;
     if (result.conversation.mode === "AI") {

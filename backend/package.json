@@ -18,6 +18,7 @@
     "lpl:check-team": "tsx src/scripts/lpl-check-team.ts",
     "lpl:local": "tsx sandbox/lpl-local.mts",
     "lpl:demo": "tsx sandbox/lpl-local.mts --demo",
+    "distributor:templates": "tsx src/scripts/distributor-templates.ts",
     "abandoned-pool": "tsx src/scripts/abandoned-pool.ts",
     "catalog-fill": "tsx src/scripts/catalog-fill.ts",
     "catalog-correct": "tsx src/scripts/catalog-correct.ts",
