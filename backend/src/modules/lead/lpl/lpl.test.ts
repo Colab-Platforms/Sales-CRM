@@ -109,12 +109,13 @@ it("treats leads arriving after 7 PM India time as the next work day", () => {
   assert.equal(lplWorkDay(new Date("2026-12-31T19:00:00.000Z")).toISOString(), "2027-01-01T00:00:00.000Z");
 });
 
-it("writes leads and assignments only for receipts won by this transaction, even on replay", async () => {
-  const { submissions } = parseLplRows([row(header), ...Array.from({ length: 1000 }, (_, i) => row([String(i), ...entry.slice(1)]))], "sheet");
-  const claimed = new Set([submissions[0]!.key]);
+/** The pieces of a transaction saveSubmissions writes to, with the segment lookup backed by an in-memory table. */
+function fakeTx(claimed = new Set<string>()) {
   const created: { id: string; workingStatus: string; assignedManagerId: string }[] = [];
   const activities: { leadId: string; type: string }[] = [];
   const assignments: { leadId: string; userId: string }[] = [];
+  const memberships: { leadId: string; segmentId: string }[] = [];
+  const segments: { id: string; name: string; nameKey: string }[] = [];
   const tx = {
     webhookEvent: {
       createManyAndReturn({ data, skipDuplicates }: { data: { externalEventId: string }[]; skipDuplicates: boolean }) {
@@ -133,7 +134,30 @@ it("writes leads and assignments only for receipts won by this transaction, even
     lead: { createMany: ({ data }: { data: typeof created }) => created.push(...data), updateMany: () => {} },
     leadAssignment: { createMany: ({ data }: { data: typeof assignments }) => assignments.push(...data), updateMany: () => {} },
     activity: { createMany: ({ data }: { data: typeof activities }) => activities.push(...data) },
+    segment: {
+      findUnique: ({ where }: { where: { nameKey: string } }) => segments.find(s => s.nameKey === where.nameKey) ?? null,
+      createMany({ data, skipDuplicates }: { data: { name: string; nameKey: string }[]; skipDuplicates: boolean }) {
+        assert.ok(skipDuplicates);
+        const fresh = data.filter(s => !segments.some(existing => existing.nameKey === s.nameKey));
+        segments.push(...fresh.map(s => ({ ...s, id: "segment-" + s.nameKey })));
+        return { count: fresh.length };
+      },
+    },
+    leadSegment: {
+      createMany({ data, skipDuplicates }: { data: typeof memberships; skipDuplicates: boolean }) {
+        assert.ok(skipDuplicates);
+        const fresh = data.filter(m => !memberships.some(e => e.leadId === m.leadId && e.segmentId === m.segmentId));
+        memberships.push(...fresh);
+        return { count: fresh.length };
+      },
+    },
   } as unknown as Db;
+  return { tx, created, activities, assignments, memberships, segments };
+}
+
+it("writes leads and assignments only for receipts won by this transaction, even on replay", async () => {
+  const { submissions } = parseLplRows([row(header), ...Array.from({ length: 1000 }, (_, i) => row([String(i), ...entry.slice(1)]))], "sheet");
+  const { tx, created, activities, assignments } = fakeTx(new Set([submissions[0]!.key]));
   assert.equal(await saveSubmissions(tx, "source", submissions), 999);
   assert.equal(await saveSubmissions(tx, "source", submissions), 0);
   assert.ok(created.every(lead => lead.assignedManagerId === "manager"));
@@ -143,6 +167,26 @@ it("writes leads and assignments only for receipts won by this transaction, even
   for (const type of ["LEAD_CREATED", "ASSIGNMENT"]) {
     assert.deepEqual(ids, activities.filter(a => a.type === type).map(a => a.leadId));
   }
+});
+
+// Sheet submissions are distributor enquiries, so the Leads page's "Distributors" campaign segment filter has to list them
+// beside the distributors imported from Excel.
+it("puts every lead it creates in the Distributors campaign segment", async () => {
+  const { submissions } = parseLplRows([row(header), row(entry), row(["later", ...entry.slice(1)])], "sheet");
+  const { tx, created, memberships, segments } = fakeTx();
+  assert.equal(await saveSubmissions(tx, "source", submissions), 2);
+  assert.deepEqual(segments.map(s => s.name), ["Distributors"]);
+  assert.deepEqual(memberships.map(m => m.leadId), created.map(lead => lead.id));
+  assert.ok(memberships.every(m => m.segmentId === segments[0]!.id));
+});
+
+it("reuses the Distributors segment an admin already created instead of making a second one", async () => {
+  const { submissions } = parseLplRows([row(header), row(entry)], "sheet");
+  const { tx, memberships, segments } = fakeTx();
+  segments.push({ id: "existing", name: "Distributors", nameKey: "distributors" });
+  assert.equal(await saveSubmissions(tx, "source", submissions), 1);
+  assert.equal(segments.length, 1);
+  assert.deepEqual(memberships.map(m => m.segmentId), ["existing"]);
 });
 
 it("requires a current Drive channel, file resource and matching secret", () => {

@@ -7,6 +7,7 @@ import { advisoryLock, type Db } from "../../integrations/integrations.common.js
 import { applyChanges, matchSubmissions } from "./lpl.reconcile.js";
 import { readLpl, spreadsheetId, watchFile, webhookPath, type Watch } from "./lpl.google.js";
 import { LplError, type Submission } from "./lpl.rows.js";
+import { addToLplSegment } from "./lpl.segment.js";
 import LeadService from "../lead.service.js";
 import { lplProvider as provider, lplTeam, lplWorkDay, startLplHandoff } from "./lpl.routing.js";
 
@@ -68,6 +69,9 @@ export async function saveSubmissions(tx: Db, sourceId: string, rows: Submission
       leadId: lead.id, type: "LEAD_CREATED" as const, title: "Lead imported from Google Sheets (LPL)",
     })),
   });
+  // Sheet submissions are distributor enquiries: they carry the same campaign segment as the imported distributor
+  // lists, so the Leads page's Campaign segment filter lists both (lpl.segment.ts).
+  await addToLplSegment(tx, leads.map(lead => lead.id));
   await new LeadService().bulkAssignLeadsToSalesperson(tx, leads.map(lead => ({
     lead: { ...lead, ownerId: null }, salesperson: yash, groupId: yash.groupId,
   })), null, "LPL", new Date(), lplWorkDay(new Date()));
