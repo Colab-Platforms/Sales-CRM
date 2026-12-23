@@ -419,6 +419,12 @@ class WhatsAppService {
         if (m) unmatched.push({ phone: u.phone, messageCount: u.messageCount, lastMessage: { id: m.id, direction: m.direction, body: m.body, at: m.receivedAt ?? m.createdAt } });
       }
     }
+    // Distributor conversations live under Lead Distributors only: a customer whose conversation is flagged (bulk-sent distributor outreach, or a tap on "Yes, I'm Interested") is not an Inbox or Archived row.
+    const groupedLeadIds = [...new Set([...groups.values()].flatMap((g) => g.leadIds))];
+    if (groupedLeadIds.length > 0) {
+      const flagged = new Set((await this.db.whatsAppConversation.findMany({ where: { leadId: { in: groupedLeadIds }, distributorSince: { not: null } }, select: { leadId: true } })).map((c) => c.leadId));
+      if (flagged.size > 0) for (const [key, g] of groups) if (g.leadIds.some((id) => flagged.has(id))) groups.delete(key);
+    }
     const deduped = [...groups.values()].map((g) => g.rep).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     const memberLeadIds = new Map([...groups.values()].map((g) => [g.rep.leadId!, g.leadIds]));
 

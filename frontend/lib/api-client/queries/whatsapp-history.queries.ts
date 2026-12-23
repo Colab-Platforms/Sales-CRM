@@ -8,6 +8,8 @@ export const whatsappHistoryKeys = {
   list: (params: ListMessagesParams) => [...whatsappHistoryKeys.all, "list", params] as const,
   detail: (id: string) => [...whatsappHistoryKeys.all, "detail", id] as const,
   conversations: (params: ListConversationsParams) => [...whatsappHistoryKeys.all, "conversations", params] as const,
+  // Under the same root as every message list, so any send/reply/read mutation that already refreshes the message history refreshes these numbers too.
+  pendingCounts: () => [...whatsappHistoryKeys.all, "pending-counts"] as const,
   starred: (leadId?: string) => [...whatsappHistoryKeys.all, "starred", leadId ?? null] as const,
 };
 
@@ -43,6 +45,15 @@ export function whatsappStarredMessagesQueryOptions(leadId?: string) {
     queryKey: whatsappHistoryKeys.starred(leadId),
     queryFn: () => whatsappHistoryApi.listStarred(leadId),
     staleTime: STALE_TIME_MS,
+    retry: retryUnlessClientError,
+  });
+}
+
+export function pendingReplyCountsQueryOptions() {
+  return queryOptions({
+    queryKey: whatsappHistoryKeys.pendingCounts(),
+    queryFn: () => whatsappHistoryApi.pendingReplyCounts(),
+    staleTime: 5_000,
     retry: retryUnlessClientError,
   });
 }

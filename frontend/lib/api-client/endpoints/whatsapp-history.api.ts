@@ -3,6 +3,7 @@ import type { ApiEnvelope } from "../types/common.types";
 import type {
   BulkDeleteForMeResult,
   ConversationListResult,
+  PendingReplyCounts,
   DeleteForMeResult,
   ForwardMessageResult,
   ListConversationsParams,
@@ -28,6 +29,11 @@ export const whatsappHistoryApi = {
   },
   async listConversations(params: ListConversationsParams): Promise<ConversationListResult> {
     const res = await apiClient.get<ApiEnvelope<ConversationListResult>>("/whatsapp/conversations", { params });
+    return res.data.data;
+  },
+  /** Conversations waiting for a staff reply, for the numbers beside the Inbox and Lead Distributors tabs. */
+  async pendingReplyCounts(): Promise<PendingReplyCounts> {
+    const res = await apiClient.get<ApiEnvelope<PendingReplyCounts>>("/whatsapp/conversations/pending-counts");
     return res.data.data;
   },
 

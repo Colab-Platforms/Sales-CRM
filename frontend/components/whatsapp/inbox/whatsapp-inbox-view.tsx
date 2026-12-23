@@ -12,7 +12,7 @@ import { OrdersPagination } from "@/components/orders/orders-pagination";
 import { customerDetailHref } from "@/components/orders/orders-table";
 import { getErrorMessage } from "@/lib/api-client/client";
 import { cn } from "@/lib/utils";
-import { whatsappConversationListQueryOptions, whatsappHistoryKeys } from "@/lib/api-client/queries/whatsapp-history.queries";
+import { pendingReplyCountsQueryOptions, whatsappConversationListQueryOptions, whatsappHistoryKeys } from "@/lib/api-client/queries/whatsapp-history.queries";
 import { distributorConversationsQueryOptions } from "@/lib/api-client/queries/whatsapp-lead-bulk.queries";
 import type { DistributorConversationSummary } from "@/lib/api-client/types/whatsapp-lead-bulk.types";
 import { conversationDetailQueryOptions, messagingCapabilityQueryOptions } from "@/lib/api-client/queries/whatsapp-conversation.queries";
@@ -28,6 +28,7 @@ import { DeleteCustomerDialog } from "@/components/customers/delete-customer-dia
 import { ConversationChat } from "./conversation-chat";
 import { StarredMessagesDialog } from "./starred-messages-dialog";
 import { ConversationListItem } from "./conversation-list-item";
+import { PendingBadge } from "./pending-badge";
 import { CreateOrderDialog } from "./create-order-dialog";
 import { BulkSendDialog } from "./bulk-send-dialog";
 import { MessageComposer } from "./message-composer";
@@ -121,6 +122,8 @@ function ConversationListPanel({
   const inboxQuery = useQuery({ ...whatsappConversationListQueryOptions(params), enabled: Boolean(token) && !distributorsView, refetchInterval: 15_000 });
   // Lead Distributors: the same conversations (and the same open-chat panel), filtered to the leads messaged through the All Leads bulk send. Visible to Admin, Manager and every Telecaller.
   const distributorQuery = useQuery({ ...distributorConversationsQueryOptions({ page, pageSize: PAGE_SIZE, search: search || undefined }), enabled: Boolean(token) && distributorsView, refetchInterval: 15_000 });
+  // Conversations waiting for a staff reply (not unread messages) - polled like the lists, and refreshed by every send/reply that refreshes the message history.
+  const pending = useQuery({ ...pendingReplyCountsQueryOptions(), enabled: Boolean(token), refetchInterval: 15_000 }).data;
   const query = distributorsView ? distributorQuery : inboxQuery;
   const data = query.data as { items: (ConversationSummary & Partial<DistributorConversationSummary>)[]; pagination: Pagination; unmatched?: ConversationListResult["unmatched"] } | undefined;
   const isLoading = query.isPending && query.fetchStatus !== "idle";
@@ -144,6 +147,7 @@ function ConversationListPanel({
                 className={cn("rounded-full px-3 py-1 font-medium transition-colors", view === tab.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}
               >
                 {tab.label}
+                {tab.id === "inbox" ? <PendingBadge count={pending?.inbox} label="Inbox conversations" /> : tab.id === "distributors" ? <PendingBadge count={pending?.distributors} label="distributor conversations" /> : null}
               </button>
             ))}
           </div>

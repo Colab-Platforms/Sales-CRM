@@ -32,6 +32,7 @@ if (!/127\.0\.0\.1:5544\/crm_iso$/.test(process.env.DATABASE_URL ?? "")) throw n
 const tag = randomUUID().slice(0, 6);
 const APP_SECRET = "test-app-secret";
 const leadIds: string[] = [];
+const extraUserIds: string[] = [];
 const eventIds: string[] = [];
 let adminId = "";
 let adminToken = "";
@@ -124,7 +125,7 @@ after(async () => {
   await prisma.webhookEvent.deleteMany({ where: { id: { in: eventIds } } });
   await prisma.lead.deleteMany({ where: { id: { in: leadIds } } });
   await prisma.whatsAppTemplate.deleteMany({ where: { id: { in: [followupTplId, infoTplId] } } });
-  await prisma.user.deleteMany({ where: { id: adminId } });
+  await prisma.user.deleteMany({ where: { id: { in: [...extraUserIds, adminId] } } });
   await prisma.$disconnect();
 });
 
@@ -151,7 +152,7 @@ describe("the full flow (approved information template)", () => {
     await tickLeadBulk(prisma, { messaging: messagingFor(fake), sleep: async () => {}, intervalMs: 0 });
     assert.equal(fake.calls.length, 1);
     assert.equal(fake.calls[0]!.templateName, "distributor_followup");
-    assert.equal(fake.calls[0]!.languageCode, "hi");
+    assert.equal(fake.calls[0]!.languageCode, "en");
     assert.deepEqual(fake.calls[0]!.params, ["Ramesh Test"]);
     assert.deepEqual(fake.calls[0]!.buttonPayloads, [{ index: 0, payload: "DISTRIBUTOR_INTERESTED" }]);
     const first = (await outboundOf(lead.id, "distributor_followup"))[0]!;
@@ -172,11 +173,11 @@ describe("the full flow (approved information template)", () => {
 
     // template 2 sent once, with the lead's name, on Meta's English template, against the same lead
     assert.equal(fake.calls.length, 2);
-    assert.equal(fake.calls[1]!.templateName, "distributor_information");
+    assert.equal(fake.calls[1]!.templateName, DISTRIBUTOR_INFO_TEMPLATE_NAME);
     assert.equal(fake.calls[1]!.languageCode, "en");
     assert.deepEqual(fake.calls[1]!.params, ["Ramesh Test"]);
     assert.equal(fake.calls[1]!.buttonPayloads?.length ?? 0, 0);
-    const info = (await outboundOf(lead.id, "distributor_information"))[0]!;
+    const info = (await outboundOf(lead.id, DISTRIBUTOR_INFO_TEMPLATE_NAME))[0]!;
     assert.equal(info.status, "SENT"); // submitted to Meta - not delivered until Meta's status webhook says so
     assert.equal(info.deliveredAt, null);
     assert.match(info.body!, /^Namashkar Ramesh Test Ji,\n\nAayush Herbal Masala ke distributor banne mein interest dikhane ke liye dhanyavaad!/);
@@ -184,16 +185,16 @@ describe("the full flow (approved information template)", () => {
     assert.equal(run!.status, "SENT");
     assert.equal(run!.outboundMessageId, info.id);
 
-    // 3. visible in BOTH the Lead Distributors tab and the Inbox, in order, with the button response
+    // 3. visible in the Lead Distributors tab ONLY (not the Inbox), in order, with the button response
     const dist = (await call("/whatsapp/distributors/conversations?page=1&pageSize=50")).data.items.find((i: any) => i.leadId === lead.id);
     assert.ok(dist, "in Lead Distributors");
-    assert.equal(dist.lastMessage.templateName, "distributor_information");
+    assert.equal(dist.lastMessage.templateName, DISTRIBUTOR_INFO_TEMPLATE_NAME);
     assert.equal(dist.name, "Ramesh Test");
     const inbox = (await call("/whatsapp/conversations?page=1&pageSize=100")).data.items.find((i: any) => i.leadId === lead.id);
-    assert.ok(inbox, "in the Inbox");
+    assert.equal(inbox, undefined, "a distributor conversation is NOT in the Inbox");
     const history = (await call(`/whatsapp/messages?leadId=${lead.id}&page=1&pageSize=20`)).data.items as any[];
     const ordered = history.slice().sort((a, b) => +new Date(a.createdAt) - +new Date(b.createdAt));
-    assert.deepEqual(ordered.map((m) => m.templateName ?? m.template?.name ?? m.interactive?.text), ["distributor_followup", "Yes, I'm Interested", "distributor_information"]);
+    assert.deepEqual(ordered.map((m) => m.templateName ?? m.template?.name ?? m.interactive?.text), ["distributor_followup", "Yes, I'm Interested", DISTRIBUTOR_INFO_TEMPLATE_NAME]);
     assert.deepEqual(ordered[1].interactive, { text: "Yes, I'm Interested", payload: "DISTRIBUTOR_INTERESTED" });
 
     // 4. status tracking: Meta's own delivery webhook moves it on; acceptance alone never marks it delivered
@@ -219,7 +220,7 @@ describe("the full flow (approved information template)", () => {
     const runs = await runsOf(lead.id);
     assert.deepEqual(runs.map((r) => r.status), ["SENT", "SKIPPED"]);
     assert.match(runs[1]!.reason!, /already sent/);
-    assert.equal((await outboundOf(lead.id, "distributor_information")).length, 1);
+    assert.equal((await outboundOf(lead.id, DISTRIBUTOR_INFO_TEMPLATE_NAME)).length, 1);
   });
 
   it("a tap from a number with no conversation yet reuses the lead (never a duplicate lead or conversation)", async () => {
@@ -250,7 +251,7 @@ describe("template not approved", () => {
       assert.equal(fake.calls.length, 0);
       const [run] = await runsOf(lead.id);
       assert.equal(run!.status, "BLOCKED");
-      assert.match(run!.reason!, /distributor_information/);
+      assert.match(run!.reason!, /_distributor_information_2nd_template/);
       assert.match(run!.reason!, /not sent/i);
       assert.equal(await prisma.activity.count({ where: { leadId: lead.id, type: "WHATSAPP_FOLLOWUP_BLOCKED" } }), 1);
       // visible in the CRM: the conversation detail reports it, and the interest itself is still recorded
@@ -311,7 +312,7 @@ describe("reliability", () => {
     const msg = await prisma.whatsAppMessage.create({ data: { provider: "META", providerMessageId: `wamid.IN-${randomUUID()}`, direction: "INBOUND", messageType: "INTERACTIVE", status: "RECEIVED", leadId: lead.id, normalizedContact: lead.phone, body: "Yes, I'm Interested" } });
     const run = await prisma.whatsAppFollowupRun.create({ data: { flow: "DISTRIBUTOR_INFO", leadId: lead.id, triggerMessageId: msg.id, templateName: DISTRIBUTOR_INFO_TEMPLATE_NAME } });
     // messaging that reaches Meta (the fake provider is called) and then dies before the message row is saved
-    const dying = { sendTemplateAsAutomation: async () => { await fake.provider.sendTemplateMessage({ to: lead.phone, templateName: "distributor_information", params: ["x"] }); throw new Error("database connection lost"); } } as unknown as WhatsAppMessagingService;
+    const dying = { sendTemplateAsAutomation: async () => { await fake.provider.sendTemplateMessage({ to: lead.phone, templateName: DISTRIBUTOR_INFO_TEMPLATE_NAME, params: ["x"] }); throw new Error("database connection lost"); } } as unknown as WhatsAppMessagingService;
     const t0 = new Date();
     const first = await new WhatsAppFollowupService(prisma, dying, () => t0).processRun(run.id);
     assert.equal(first.status, "FAILED");
@@ -351,9 +352,185 @@ describe("reliability", () => {
     const [run] = await runsOf(lead.id);
     assert.equal(run!.status, "FAILED");
     assert.match(run!.reason!, /rejected the template message/);
-    const out = (await outboundOf(lead.id, "distributor_information"))[0]!;
+    const out = (await outboundOf(lead.id, DISTRIBUTOR_INFO_TEMPLATE_NAME))[0]!;
     assert.equal(out.status, "FAILED");
     await new WhatsAppFollowupService(prisma, messagingFor(fake)).resumePending();
     assert.equal(fake.calls.length, 1, "never retried");
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Inbox / Lead Distributors separation and the pending-reply numbers (conversations waiting for a staff reply, not unread messages).
+// Numbers are compared as before/after DIFFERENCES: the isolated database also holds other local test conversations.
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+describe("Inbox / Lead Distributors separation and pending-reply numbers", () => {
+  const tokens: Record<string, string> = {};
+  const users: Record<string, AuthUser> = {};
+  const pause = () => new Promise((r) => setTimeout(r, 15)); // distinct timestamps: "newer than" decides who is waiting
+
+  before(async () => {
+    for (const [key, role] of [["tele1", Role.SALESPERSON], ["tele2", Role.SALESPERSON], ["manager", Role.MANAGER], ["hr", Role.HR]] as const) {
+      const u = await prisma.user.create({ data: { name: `FU ${key} ${tag}`, username: `fu-${tag}-${key}`, role }, select: { id: true } });
+      extraUserIds.push(u.id);
+      tokens[key] = signToken({ sub: u.id, role, username: `fu-${tag}-${key}` } as never);
+      users[key] = { id: u.id, username: `fu-${tag}-${key}`, role } as AuthUser;
+    }
+    tokens.admin = adminToken;
+    users.admin = { id: adminId, username: `fu-${tag}-admin`, role: Role.ADMIN } as AuthUser;
+    await setInfoStatus("APPROVED");
+  });
+
+  const as = async (who: string, path: string) => (await (await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${tokens[who]}` } })).json()) as any;
+  const counts = async (who = "admin") => (await as(who, "/whatsapp/conversations/pending-counts")).data as { inbox: number; distributors: number };
+  const inInbox = async (leadId: string, archived = false) => ((await as("admin", `/whatsapp/conversations?page=1&pageSize=100${archived ? "&archived=true" : ""}`)).data.items as any[]).some((i) => i.leadId === leadId);
+  const inDistributors = async (leadId: string) => ((await as("admin", "/whatsapp/distributors/conversations?page=1&pageSize=100")).data.items as any[]).some((i) => i.leadId === leadId);
+  const flagged = async (leadId: string) => (await prisma.whatsAppConversation.findUnique({ where: { leadId }, select: { distributorSince: true } }))?.distributorSince ?? null;
+
+  /** A signed customer text message through the real handler, store and processor. */
+  async function inboundText(from: string, text: string, fake: Fake) {
+    const wamid = `wamid.IN-${randomUUID()}`;
+    const raw = Buffer.from(JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: "WABA", changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { display_phone_number: "918655611701", phone_number_id: "1" }, messages: [{ from: from.replace("+", ""), id: wamid, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: text } }] } }] }] }));
+    const signature = `sha256=${createHmac("sha256", APP_SECRET).update(raw).digest("hex")}`;
+    const store = createWhatsAppWebhookStore(prisma, "META");
+    const scheduled: string[] = [];
+    await handleWhatsAppWebhook({ rawBody: raw, headers: { "x-hub-signature-256": signature } }, { provider: metaForWebhook, store, schedule: (id) => void scheduled.push(id) });
+    const svc = new WhatsAppService(prisma, undefined, undefined, undefined, () => messagingFor(fake));
+    for (const id of scheduled) {
+      eventIds.push(id);
+      await processWhatsAppWebhookEvent(id, { store, provider: metaForWebhook, persist: { message: (m) => svc.recordInboundMessage("META", m), status: (s) => svc.recordStatusUpdate("META", s) } });
+    }
+    await svc.idle();
+    return wamid;
+  }
+  /** What the Inbox's reply box stores when a person answers (a person's id is on the message; an automatic message has none). */
+  const staffReply = (leadId: string, phone: string, who: string) =>
+    prisma.whatsAppMessage.create({ data: { provider: "META", providerMessageId: `wamid.STAFF-${randomUUID()}`, direction: "OUTBOUND", messageType: "TEXT", status: "SENT", leadId, toNumber: phone, normalizedContact: phone, body: "Thanks, calling you shortly", sentById: users[who]!.id } });
+
+  it("the automation sends the REAL approved second template by its exact name, in the same conversation, on a first template that was sent the normal way (not bulk)", async () => {
+    const fake = fakeMeta();
+    const dist = await makeLead("Dist");
+    // template 1 through the normal single-send path: its conversation is NOT flagged yet, so it is still an ordinary Inbox row
+    const first = await messagingFor(fake).sendTemplate(users.admin!, { leadId: dist.id, templateId: followupTplId });
+    assert.equal(first.status, "SENT");
+    assert.deepEqual(fake.calls[0]!.buttonPayloads, [{ index: 0, payload: "DISTRIBUTOR_INTERESTED" }], "the stable payload is attached when the template is sent");
+    assert.equal(await flagged(dist.id), null);
+    assert.equal(await inInbox(dist.id), true, "before any tap it is an ordinary conversation");
+
+    await pause();
+    await tap(dist.phone, { fake, replyTo: first.providerMessageId! });
+
+    // the exact approved name, once, in the same conversation
+    assert.equal(fake.calls.length, 2);
+    assert.equal(fake.calls[1]!.templateName, "_distributor_information_2nd_template");
+    const [run] = await runsOf(dist.id);
+    assert.equal(run!.status, "SENT");
+    assert.equal(run!.templateName, "_distributor_information_2nd_template");
+    assert.equal(await prisma.whatsAppConversation.count({ where: { leadId: dist.id } }), 1);
+    assert.equal(await prisma.whatsAppMessage.count({ where: { leadId: dist.id } }), 3, "template 1, the tap and template 2 - all kept");
+
+    // classified by the tap: gone from Inbox and Archived, present under Lead Distributors, history intact
+    assert.ok(await flagged(dist.id), "flagged as a distributor conversation");
+    assert.equal(await inInbox(dist.id), false);
+    assert.equal(await inInbox(dist.id, true), false);
+    assert.equal(await inDistributors(dist.id), true);
+    assert.equal(((await as("admin", `/whatsapp/messages?leadId=${dist.id}&page=1&pageSize=20`)).data.items as any[]).length, 3);
+    // the lead keeps the same conversation id when tapped again later (no duplicates)
+    assert.equal(await prisma.whatsAppConversation.count({ where: { leadId: dist.id } }), 1);
+  });
+
+  it("pending numbers: a distributor reply raises only Lead Distributors, a staff reply lowers it, opening does not clear it, and many messages or many telecallers count once", async () => {
+    const fake = fakeMeta();
+    const dist = await makeLead("Wait");
+    const plain = await makeLead("Plain");
+    const base0 = await counts();
+
+    // a normal customer writes: Inbox +1, Lead Distributors unchanged
+    await inboundText(plain.phone, "Where is my order?", fake);
+    let c = await counts();
+    assert.deepEqual([c.inbox - base0.inbox, c.distributors - base0.distributors], [1, 0]);
+    assert.equal(await inInbox(plain.id), true);
+    assert.equal(await inDistributors(plain.id), false);
+
+    // the distributor gets template 1, taps (template 2 goes out automatically), and is waiting: Lead Distributors +1, Inbox unchanged
+    await pause();
+    const first = await messagingFor(fake).sendTemplate(users.admin!, { leadId: dist.id, templateId: followupTplId });
+    await pause();
+    await tap(dist.phone, { fake, replyTo: first.providerMessageId! });
+    c = await counts();
+    assert.deepEqual([c.inbox - base0.inbox, c.distributors - base0.distributors], [1, 1], "the automatic information message is not a staff reply");
+
+    // more messages in the same conversation still count once
+    await pause(); await inboundText(dist.phone, "Send price list", fake);
+    await pause(); await inboundText(dist.phone, "And minimum order?", fake);
+    c = await counts();
+    assert.equal(c.distributors - base0.distributors, 1, "one conversation, however many messages");
+
+    // opening the conversation (read marker) clears the unread dot, NOT the waiting count
+    await fetch(`${base}/whatsapp/conversations/${dist.id}/read`, { method: "POST", headers: { Authorization: `Bearer ${tokens.tele1}` } });
+    c = await counts();
+    assert.equal(c.distributors - base0.distributors, 1);
+
+    // several telecallers, a manager and an admin all see the same numbers; a role with no WhatsApp inbox has no Lead Distributors number
+    for (const who of ["tele1", "tele2", "manager", "admin"]) assert.deepEqual(await counts(who), c, who);
+    assert.equal((await counts("hr")).distributors, 0);
+
+    // a telecaller answers: Lead Distributors back to where it was; the Inbox customer is untouched
+    await pause(); await staffReply(dist.id, dist.phone, "tele1");
+    c = await counts();
+    assert.deepEqual([c.inbox - base0.inbox, c.distributors - base0.distributors], [1, 0]);
+
+    // the distributor writes again: waiting again (+1)
+    await pause(); await inboundText(dist.phone, "One more question", fake);
+    assert.equal((await counts("tele2")).distributors - base0.distributors, 1);
+
+    // the Inbox customer is answered by a manager: Inbox back to baseline, distributors unchanged
+    await pause(); await staffReply(plain.id, plain.phone, "manager");
+    c = await counts();
+    assert.deepEqual([c.inbox - base0.inbox, c.distributors - base0.distributors], [0, 1]);
+  });
+
+  it("archiving takes a customer out of the Inbox number and a new customer message brings it back; a distributor stays out of both", async () => {
+    const fake = fakeMeta();
+    const plain = await makeLead("Arch");
+    const base0 = await counts();
+    await inboundText(plain.phone, "Hello", fake);
+    assert.equal((await counts()).inbox - base0.inbox, 1);
+    await new WhatsAppConversationService(prisma).archiveConversation(users.admin!, plain.id);
+    assert.equal((await counts()).inbox - base0.inbox, 0, "archived: not counted");
+    await pause(); await inboundText(plain.phone, "Anyone there?", fake);
+    assert.equal((await counts()).inbox - base0.inbox, 1, "a new message un-archives it");
+  });
+
+  it("a duplicate webhook, a second tap and a restart do not send the second template twice or double-count", async () => {
+    const fake = fakeMeta();
+    const dist = await makeLead("Dup");
+    const base0 = await counts();
+    const first = await messagingFor(fake).sendTemplate(users.admin!, { leadId: dist.id, templateId: followupTplId });
+    await pause();
+    const { wamid } = await tap(dist.phone, { fake, replyTo: first.providerMessageId! });
+    assert.equal(fake.calls.length, 2);
+    // the identical delivery again (Meta retries)
+    await tap(dist.phone, { fake, wamid, replyTo: first.providerMessageId! });
+    // a second, genuinely new tap inside 24 hours
+    await pause();
+    await tap(dist.phone, { fake, replyTo: first.providerMessageId! });
+    // the sweeper after a restart
+    const svc = new WhatsAppFollowupService(prisma, messagingFor(fake));
+    await svc.recoverStale(); await svc.resumePending();
+    assert.equal(fake.calls.length, 2, "still exactly one information message");
+    assert.equal((await outboundOf(dist.id, DISTRIBUTOR_INFO_TEMPLATE_NAME)).length, 1);
+    assert.deepEqual((await runsOf(dist.id)).map((r) => r.status).sort(), ["SENT", "SKIPPED"]);
+    assert.equal((await counts()).distributors - base0.distributors, 1, "one waiting conversation");
+  });
+
+  it("only the distributor button classifies: another button, or the words typed as text, leave an ordinary customer in the Inbox", async () => {
+    const fake = fakeMeta();
+    const plain = await makeLead("Typed");
+    await inboundText(plain.phone, "Yes, I'm Interested", fake);
+    await tap(plain.phone, { fake, payload: "SOMETHING_ELSE", text: "Track order" });
+    assert.equal(await flagged(plain.id), null);
+    assert.equal(await inInbox(plain.id), true);
+    assert.equal(await inDistributors(plain.id), false);
+    assert.equal(fake.calls.length, 0, "nothing was sent");
   });
 });
