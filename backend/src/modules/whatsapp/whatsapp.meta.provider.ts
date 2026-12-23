@@ -5,6 +5,7 @@ import { verifyMetaSignature } from "./whatsapp.hmac.js";
 import { isObject, metaCloudApiMessages } from "./whatsapp.meta.envelope.js";
 import { WhatsAppSendError } from "./whatsapp.provider.js";
 import type {
+  InboundInteractive,
   NormalizedIncomingMessage,
   NormalizedStatusUpdate,
   NormalizedTemplate,
@@ -51,6 +52,14 @@ const TEMPLATE_STATUS_MAP: Record<string, ProviderTemplateStatus> = {
   paused: "DISABLED",
   disabled: "DISABLED",
 };
+
+/** A tapped button, from either shape Meta sends: a template quick-reply (`type: "button"`, `button: { payload, text }`) or an interactive reply (`interactive.button_reply: { id, title }`). Null for anything else. */
+function parseMetaButtonReply(m: Record<string, unknown>, type: string): InboundInteractive | null {
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 256) : null);
+  if (type === "button" && isObject(m.button)) return { kind: "BUTTON_REPLY", text: str(m.button.text), payload: str(m.button.payload) };
+  if (type === "interactive" && isObject(m.interactive) && isObject(m.interactive.button_reply)) return { kind: "BUTTON_REPLY", text: str(m.interactive.button_reply.title), payload: str(m.interactive.button_reply.id) };
+  return null;
+}
 
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -204,7 +213,7 @@ export class MetaCloudApiProvider implements WhatsAppProvider {
     // Meta's Send Message API rejects a named-format template sent with positional-only parameters (no
     // parameter_name), which is exactly the HTTP 400 this fixes. Falls back to positional only if the caller
     // genuinely has no names (never the case for a send this service originates).
-    const components =
+    const components: Record<string, unknown>[] =
       input.params.length > 0
         ? [
             {
@@ -216,6 +225,8 @@ export class MetaCloudApiProvider implements WhatsAppProvider {
             },
           ]
         : [];
+    // A quick-reply button's payload is supplied here, per send (it is not part of the template Meta approves); without it Meta would hand back the button's label instead.
+    for (const b of input.buttonPayloads ?? []) components.push({ type: "button", sub_type: "quick_reply", index: String(b.index), parameters: [{ type: "payload", payload: b.payload }] });
     const body = await this.post(
       {
         to: input.to,
@@ -454,15 +465,17 @@ export class MetaCloudApiProvider implements WhatsAppProvider {
           // Meta's documented `context` object appears only when the customer tapped "reply" on a
           // specific earlier message: { from, id } - `id` is that message's own wamid. Read only, never
           // synthesized - most inbound messages simply have no `context` at all.
+          const interactive = parseMetaButtonReply(m, type);
           const replyToProviderMessageId = isObject(m.context) && typeof m.context.id === "string" ? m.context.id : null;
           out.push({
             providerMessageId: m.id,
             from: m.from,
             to: businessNumber,
-            messageType: text !== null ? "TEXT" : type === "interactive" ? "INTERACTIVE" : ["image", "video", "audio", "document", "sticker"].includes(type) ? "MEDIA" : "OTHER",
+            messageType: text !== null ? "TEXT" : type === "interactive" || interactive ? "INTERACTIVE" : ["image", "video", "audio", "document", "sticker"].includes(type) ? "MEDIA" : "OTHER",
             text,
             // Media id / MIME type / file name / checksum / caption, exactly as Meta sent them (null when the id is missing).
             media: parseMetaMedia(m),
+            interactive,
             timestamp: Number.isFinite(timestampSec) ? new Date(timestampSec * 1000) : new Date(),
             replyToProviderMessageId,
           });

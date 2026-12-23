@@ -13,6 +13,8 @@ import { customerDetailHref } from "@/components/orders/orders-table";
 import { getErrorMessage } from "@/lib/api-client/client";
 import { cn } from "@/lib/utils";
 import { whatsappConversationListQueryOptions, whatsappHistoryKeys } from "@/lib/api-client/queries/whatsapp-history.queries";
+import { distributorConversationsQueryOptions } from "@/lib/api-client/queries/whatsapp-lead-bulk.queries";
+import type { DistributorConversationSummary } from "@/lib/api-client/types/whatsapp-lead-bulk.types";
 import { conversationDetailQueryOptions, messagingCapabilityQueryOptions } from "@/lib/api-client/queries/whatsapp-conversation.queries";
 import { useArchiveConversationMutation, useMarkConversationReadMutation, useUnarchiveConversationMutation } from "@/lib/api-client/mutations/whatsapp-conversation.mutations";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
@@ -31,7 +33,14 @@ import { BulkSendDialog } from "./bulk-send-dialog";
 import { MessageComposer } from "./message-composer";
 import { NewChatDialog } from "./new-chat-dialog";
 import { CreateLeadDialog } from "@/components/leads/create-lead-dialog";
-import type { WhatsAppMessageHistoryItem } from "@/lib/api-client/types/whatsapp-history.types";
+import type { ConversationListResult, ConversationSummary, Pagination, WhatsAppMessageHistoryItem } from "@/lib/api-client/types/whatsapp-history.types";
+
+export type InboxView = "inbox" | "archived" | "distributors";
+export const INBOX_VIEWS: { id: InboxView; label: string }[] = [
+  { id: "inbox", label: "Inbox" },
+  { id: "archived", label: "Archived" },
+  { id: "distributors", label: "Lead Distributors" },
+];
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -51,8 +60,10 @@ function ConversationListPanel({
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
-  // Active (default) vs Archived: the backend decides what "archived" means - this only asks for the right list.
-  const [archivedView, setArchivedView] = useState(false);
+  // Inbox (default) / Archived / Lead Distributors. The backend decides what "archived" means and which chats are distributor chats - this only asks for the right list.
+  const [view, setView] = useState<InboxView>("inbox");
+  const archivedView = view === "archived";
+  const distributorsView = view === "distributors";
   const [archiveTarget, setArchiveTarget] = useState<{ leadId: string; name: string; archived: boolean } | null>(null);
   const archive = useArchiveConversationMutation();
   const unarchive = useUnarchiveConversationMutation();
@@ -107,29 +118,32 @@ function ConversationListPanel({
   }
   // 15s polling - the only "live" mechanism this app has (no websocket/SSE), enough to surface a new
   // inbound message or an AI reply/handoff while the inbox is open.
-  const query = useQuery({ ...whatsappConversationListQueryOptions(params), enabled: Boolean(token), refetchInterval: 15_000 });
-  const data = query.data;
+  const inboxQuery = useQuery({ ...whatsappConversationListQueryOptions(params), enabled: Boolean(token) && !distributorsView, refetchInterval: 15_000 });
+  // Lead Distributors: the same conversations (and the same open-chat panel), filtered to the leads messaged through the All Leads bulk send. Visible to Admin, Manager and every Telecaller.
+  const distributorQuery = useQuery({ ...distributorConversationsQueryOptions({ page, pageSize: PAGE_SIZE, search: search || undefined }), enabled: Boolean(token) && distributorsView, refetchInterval: 15_000 });
+  const query = distributorsView ? distributorQuery : inboxQuery;
+  const data = query.data as { items: (ConversationSummary & Partial<DistributorConversationSummary>)[]; pagination: Pagination; unmatched?: ConversationListResult["unmatched"] } | undefined;
   const isLoading = query.isPending && query.fetchStatus !== "idle";
   const error = query.isError ? getErrorMessage(query.error, "Failed to load conversations.") : null;
 
   return (
     <div className={cn("flex h-full flex-col", className)}>
       <div className="border-b p-3">
-        <div className="mb-2 flex items-center justify-between gap-1">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
           <div className="flex gap-1 text-xs" role="tablist" aria-label="Inbox view">
-            {([false, true] as const).map((isArchived) => (
+            {INBOX_VIEWS.map((tab) => (
               <button
-                key={String(isArchived)}
+                key={tab.id}
                 type="button"
                 role="tab"
-                aria-selected={archivedView === isArchived}
+                aria-selected={view === tab.id}
                 onClick={() => {
-                  setArchivedView(isArchived);
+                  setView(tab.id);
                   setPage(1);
                 }}
-                className={cn("rounded-full px-3 py-1 font-medium transition-colors", archivedView === isArchived ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}
+                className={cn("rounded-full px-3 py-1 font-medium transition-colors", view === tab.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}
               >
-                {isArchived ? "Archived" : "Inbox"}
+                {tab.label}
               </button>
             ))}
           </div>
@@ -180,7 +194,7 @@ function ConversationListPanel({
           <div className="flex flex-col items-center gap-2 p-8 text-center">
             <MessagesSquare className="size-8 text-muted-foreground/40" />
             <p className="text-sm text-muted-foreground">
-              {search ? "No conversations match your search." : archivedView ? "No archived conversations." : "No WhatsApp conversations yet."}
+              {search ? "No conversations match your search." : archivedView ? "No archived conversations." : distributorsView ? "No distributor conversations yet. They appear here once a WhatsApp template is sent to leads from All Leads." : "No WhatsApp conversations yet."}
             </p>
           </div>
         ) : (
@@ -191,7 +205,8 @@ function ConversationListPanel({
                 conversation={conversation}
                 selected={conversation.leadId === selectedLeadId}
                 onSelect={() => onSelect(conversation.leadId)}
-                onArchiveToggle={() => setArchiveTarget({ leadId: conversation.leadId, name: conversation.name, archived: conversation.archived })}
+                onArchiveToggle={distributorsView ? undefined : () => setArchiveTarget({ leadId: conversation.leadId, name: conversation.name, archived: conversation.archived })}
+                distributor={distributorsView && conversation.distributorSince ? (conversation as DistributorConversationSummary) : undefined}
                 selectionMode={selectionMode}
                 checked={selectedIds.has(conversation.leadId)}
                 onToggleSelect={() => toggleOne(conversation.leadId)}
@@ -403,6 +418,12 @@ function ConversationDetailPanel({ leadId, onBack }: { leadId: string; onBack: (
             </Button>
           </div>
         </div>
+
+        {conversation.data?.followup && ["BLOCKED", "FAILED", "SKIPPED"].includes(conversation.data.followup.status) ? (
+          <p data-testid="followup-note" className="border-b bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+            Distributor information was {conversation.data.followup.status === "SKIPPED" ? "not sent again" : conversation.data.followup.status === "FAILED" ? "not delivered" : "not sent"}: {conversation.data.followup.reason ?? "no reason recorded"}
+          </p>
+        ) : null}
 
         <div className="min-h-0 flex-1">
           <ConversationChat leadId={leadId} onReply={handleReply} onCorrect={handleCorrect} />

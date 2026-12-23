@@ -58,6 +58,8 @@ model WhatsAppMessage {
   // Actual text content only - never a placeholder/guessed value. Null for a non-text message
   // whose content this foundation does not model in depth (messageType MEDIA/INTERACTIVE/OTHER).
   body         String? @map("body")
+  // A button the customer tapped (a template quick-reply or an interactive button): { kind: "BUTTON_REPLY", text, payload }, exactly as Meta sent it. Null for every other message.
+  interactive  Json?   @map("interactive")
 
   errorCode    String? @map("error_code") @db.VarChar(100)
   errorMessage String? @map("error_message")
@@ -293,6 +295,17 @@ model WhatsAppCampaign {
 
   recipientCount Int @default(0) @map("recipient_count")
 
+  // "CAMPAIGN" = the audience-filter campaigns above. "LEAD_BULK" = a durable bulk template send started from All Leads (Admin/Manager): same recipient table and live stats, but its own paced
+  // worker (whatsapp.lead-bulk.worker.ts) and its own endpoints; it never appears in the Campaigns list.
+  kind String @default("CAMPAIGN") @map("kind") @db.VarChar(20)
+  // LEAD_BULK only: { source: {leadIds}|{filter}, manualValues, fallbackValues } - exactly what the user confirmed.
+  config Json? @map("config")
+  // LEAD_BULK only: a client-generated key, so a double click or a retried request returns the same job instead of sending twice.
+  idempotencyKey String? @unique @map("idempotency_key") @db.VarChar(80)
+  // LEAD_BULK only: set while Meta is throttling us; the worker does nothing for this job until then. backoffStep drives the exponential delay and resets on success.
+  pausedUntil DateTime? @map("paused_until")
+  backoffStep Int       @default(0) @map("backoff_step")
+
   // Set only for a campaign-level FAILED (e.g. its template stopped being APPROVED between save
   // and launch) - never a secret/credential, never a raw provider payload.
   failureReason String? @map("failure_reason")
@@ -305,6 +318,7 @@ model WhatsAppCampaign {
   @@index([status])
   @@index([createdById])
   @@index([scheduledAt])
+  @@index([kind, status])
   @@map("whatsapp_campaigns")
 }
 
@@ -332,6 +346,9 @@ model WhatsAppCampaignRecipient {
   failureReason String? @map("failure_reason")
 
   attemptedAt DateTime? @map("attempted_at")
+  // LEAD_BULK only: how many times this recipient was handed to Meta (only a definite throttle refusal is ever retried), and the per-lead variable values decided at confirmation time.
+  attempts  Int   @default(0) @map("attempts")
+  overrides Json? @map("overrides")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -401,6 +418,10 @@ model WhatsAppConversation {
   // computed as inbound WhatsAppMessage rows with createdAt > lastReadAt (null = never read).
   lastReadAt DateTime? @map("last_read_at")
 
+  // Set (once) the first time a bulk template from All Leads reaches this customer: the conversation then also appears under WhatsApp -> Lead Distributors. Additive: it never removes the
+  // conversation from the normal Inbox, and a later template send reuses this same row.
+  distributorSince DateTime? @map("distributor_since")
+
   orderState OrderConversationState @default(DISCOVERY) @map("order_state")
   // Accumulated structured order fields, shaped like CreateManualOrderInput (orders.types.ts) so the
   // confirmed draft can be handed to orders.service.ts's createManualOrder() unchanged.
@@ -423,5 +444,34 @@ model WhatsAppConversation {
 
   @@index([assignedToId])
   @@index([mode])
+  @@index([distributorSince])
   @@map("whatsapp_conversations")
+}
+
+// A durable automated follow-up triggered by a customer's reply (today: the distributor tapping "Yes, I'm Interested" -> send the Distributor Information template).
+// One row per triggering inbound message (triggerMessageId is unique), so a repeated webhook delivery can never start a second one. Only a PENDING run is ever picked up
+// again; once a send has been attempted (CLAIMED) the run is settled from the message log and never re-sent. A BLOCKED run (template not approved) is never retried.
+model WhatsAppFollowupRun {
+  id String @id @default(uuid()) @db.Uuid
+
+  flow   String @map("flow") @db.VarChar(40)
+  leadId String @map("lead_id") @db.Uuid
+  // The inbound WhatsAppMessage (the button tap) that started this run.
+  triggerMessageId String @unique @map("trigger_message_id") @db.Uuid
+  templateName     String @map("template_name") @db.VarChar(150)
+
+  // PENDING (not tried yet) | CLAIMED (a send is in flight) | SENT | BLOCKED (not allowed to send - see reason) | FAILED | SKIPPED (an identical send already went out)
+  status String  @default("PENDING") @map("status") @db.VarChar(20)
+  reason String? @map("reason")
+
+  outboundMessageId String?   @map("outbound_message_id") @db.Uuid
+  attempts          Int       @default(0) @map("attempts")
+  claimedAt         DateTime? @map("claimed_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@index([leadId, createdAt])
+  @@map("whatsapp_followup_runs")
 }

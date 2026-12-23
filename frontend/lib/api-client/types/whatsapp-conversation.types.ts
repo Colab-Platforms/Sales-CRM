@@ -35,6 +35,7 @@ export interface ConversationDetail {
   createOrderBlockedReason?: string | null;
   /** The lead to create the order under (same phone as this chat; the one this user is entitled to). */
   orderLead?: { id: string; name: string } | null;
+  followup?: { status: "PENDING" | "CLAIMED" | "SENT" | "BLOCKED" | "FAILED" | "SKIPPED"; reason: string | null; templateName: string; at: string } | null;
   archived: boolean;
 }
 

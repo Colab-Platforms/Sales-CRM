@@ -75,6 +75,7 @@ export interface MessageHistoryRow {
   status: WhatsAppMessageHistoryItem["status"];
   providerMessageId: string | null;
   replyToProviderMessageId: string | null;
+  interactive: unknown;
   body: string | null;
   errorMessage: string | null;
   errorCode: string | null;
@@ -90,6 +91,13 @@ export interface MessageHistoryRow {
   sentBy: { id: string; name: string } | null;
 }
 
+/** The button the customer tapped, as stored on the message (label + payload), or null. */
+function toInteractive(raw: unknown): { text: string | null; payload: string | null } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as { text?: unknown; payload?: unknown };
+  return { text: typeof r.text === "string" ? r.text : null, payload: typeof r.payload === "string" ? r.payload : null };
+}
+
 export function mapMessageHistoryItem(row: MessageHistoryRow, starred: boolean = false): WhatsAppMessageHistoryItem {
   return {
     starred,
@@ -101,6 +109,7 @@ export function mapMessageHistoryItem(row: MessageHistoryRow, starred: boolean =
     status: row.status,
     providerMessageId: row.providerMessageId,
     replyToProviderMessageId: row.replyToProviderMessageId,
+    interactive: toInteractive(row.interactive),
     body: row.body,
     errorMessage: row.errorMessage,
     errorCode: row.errorCode,

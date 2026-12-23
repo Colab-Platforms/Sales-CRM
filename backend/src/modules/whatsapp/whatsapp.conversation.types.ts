@@ -39,6 +39,8 @@ export interface ConversationDetail {
   createOrderBlockedReason?: string | null;
   /** The lead the order is created under: the chat's own lead, or - when several leads share this phone - the one this user is entitled to. Never a new customer. */
   orderLead?: { id: string; name: string } | null;
+  /** The automated follow-up this conversation's latest button tap started (e.g. the distributor information), with why it was not sent when it was blocked or failed. */
+  followup?: { status: "PENDING" | "CLAIMED" | "SENT" | "BLOCKED" | "FAILED" | "SKIPPED"; reason: string | null; templateName: string; at: Date } | null;
 }
 
 export interface AssignConversationInput {

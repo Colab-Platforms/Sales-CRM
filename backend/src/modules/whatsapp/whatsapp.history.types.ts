@@ -37,6 +37,8 @@ export interface WhatsAppMessageHistoryItem {
    *  message this one is actually a reply to, when the provider said so. Null for the great majority
    *  of inbound messages and always null for outbound ones. */
   replyToProviderMessageId: string | null;
+  /** A button the customer tapped (its label and payload); null for every other message. */
+  interactive: { text: string | null; payload: string | null } | null;
   body: string | null;
   errorMessage: string | null;
   /** Meta's numeric error code (e.g. "131042") when this message failed - null for a synchronous

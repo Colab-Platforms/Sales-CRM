@@ -18,6 +18,8 @@ import {
 } from "./whatsapp.controller.js";
 import { previewTemplateMessage, sendOrderConfirmationTest, sendTemplateMessage as sendTemplateMessageV2 } from "./whatsapp.messaging.controller.js";
 import { classifyBulkRecipients, sendBulkTemplate } from "./whatsapp.bulk-send.controller.js";
+import { listDistributorConversations } from "./whatsapp.distributors.controller.js";
+import { cancelLeadBulkJob, createLeadBulkJob, getLeadBulkJob, listLeadBulkJobs, listLeadBulkRecipients, previewLeadBulk } from "./whatsapp.lead-bulk.controller.js";
 import {
   createTemplate,
   deleteTemplate,
@@ -97,6 +99,17 @@ router.post("/test/order-confirmation", requireAuth, sendOrderConfirmationTest);
 // second messaging engine.
 router.post("/messages/template/bulk-classify", requireAuth, classifyBulkRecipients);
 router.post("/messages/template/bulk-send", requireAuth, sendBulkTemplate);
+
+// Bulk template send from All Leads (durable, paced job). ADMIN and MANAGER only; the selection is always limited to the caller's own lead scope. See whatsapp.lead-bulk.*.
+router.post("/lead-bulk/preview", requireAuth, requireRole(Role.ADMIN, Role.MANAGER), previewLeadBulk);
+router.post("/lead-bulk/jobs", requireAuth, requireRole(Role.ADMIN, Role.MANAGER), createLeadBulkJob);
+router.get("/lead-bulk/jobs", requireAuth, requireRole(Role.ADMIN, Role.MANAGER), listLeadBulkJobs);
+router.get("/lead-bulk/jobs/:id", requireAuth, requireRole(Role.ADMIN, Role.MANAGER), getLeadBulkJob);
+router.get("/lead-bulk/jobs/:id/recipients", requireAuth, requireRole(Role.ADMIN, Role.MANAGER), listLeadBulkRecipients);
+router.post("/lead-bulk/jobs/:id/cancel", requireAuth, requireRole(Role.ADMIN, Role.MANAGER), cancelLeadBulkJob);
+
+// WhatsApp -> Lead Distributors tab: the conversations of leads messaged through the bulk send above. Same readers as the company-wide Inbox (checked in the service).
+router.get("/distributors/conversations", requireAuth, listDistributorConversations);
 
 // E7.4 Conversation/Message History. Read-only; same lead-scope RBAC as everything else here - a
 // leadId filter narrows to one customer's conversation (what Customer 360 uses), or is left off

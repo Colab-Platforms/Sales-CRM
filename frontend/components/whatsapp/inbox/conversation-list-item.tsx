@@ -2,7 +2,9 @@ import { Archive, ArchiveRestore } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDate } from "@/lib/order-status";
 import { MessageStatusBadge } from "../conversation/message-status-badge";
+import Link from "next/link";
 import type { ConversationSummary } from "@/lib/api-client/types/whatsapp-history.types";
+import type { DistributorConversationSummary } from "@/lib/api-client/types/whatsapp-lead-bulk.types";
 
 const TIME_FORMAT = new Intl.DateTimeFormat("en-IN", { hour: "2-digit", minute: "2-digit" });
 
@@ -29,8 +31,11 @@ export function ConversationListItem({
   selectionMode,
   checked,
   onToggleSelect,
+  distributor,
 }: {
   conversation: ConversationSummary;
+  /** Lead Distributors tab: who owns the lead and its campaign segment, with a link to the CRM lead. */
+  distributor?: DistributorConversationSummary;
   selected: boolean;
   onSelect: () => void;
   /** Asks the parent to archive (or, in the Archived view, restore) this conversation - the parent owns the confirmation. */
@@ -121,6 +126,16 @@ export function ConversationListItem({
             <span className="truncate text-xs text-muted-foreground">{conversation.mobile ?? "—"}</span>
             {conversation.assignedTo ? <span className="truncate text-xs text-muted-foreground">· {conversation.assignedTo.name}</span> : null}
           </div>
+          {distributor ? (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.7rem] text-muted-foreground" data-testid="distributor-meta">
+              <Link href={`/dashboard/leads/${distributor.leadId}`} onClick={(e) => e.stopPropagation()} className="font-medium text-primary hover:underline" title="Open the CRM lead">
+                {distributor.leadNumber}
+              </Link>
+              {distributor.segments.length > 0 ? <span>{distributor.segments.join(", ")}</span> : null}
+              <span>Manager: {distributor.assignedManager?.name ?? "—"}</span>
+              <span>Salesperson: {distributor.salesperson?.name ?? "—"}</span>
+            </div>
+          ) : null}
         </div>
       </div>
       {onArchiveToggle && !selectionMode ? (

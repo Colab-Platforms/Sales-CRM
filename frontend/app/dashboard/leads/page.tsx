@@ -27,8 +27,10 @@ import { idFilterOf } from "@/lib/lead-filter";
 import { LeadColumnFilters } from "@/components/leads/lead-column-filters";
 import { LplSync } from "@/components/leads/lpl-sync";
 import { isDemoUser } from "@/lib/demo";
+import { BulkWhatsAppDialog } from "@/components/leads/bulk-whatsapp-dialog";
+import { bulkMessageFilterOf, PAGE_SIZES } from "@/lib/lead-filter";
+import { toast } from "sonner";
 
-export const PAGE_SIZES = [20, 50, 100] as const;
 const DEFAULT_PAGE_SIZE = 20;
 
 function LeadsPageContent() {
@@ -49,6 +51,7 @@ function LeadsPageContent() {
   const [assignSalespersonOpen, setAssignSalespersonOpen] = useState(false);
   const [assignTelecallersOpen, setAssignTelecallersOpen] = useState(false);
   const [updateStatusOpen, setUpdateStatusOpen] = useState(false);
+  const [whatsAppOpen, setWhatsAppOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   // "Select all N leads matching this filter" (e.g. a whole campaign segment): the server resolves the ids, the browser never holds them.
@@ -84,6 +87,15 @@ function LeadsPageContent() {
   const pageCount = data?.data.length ?? 0;
   const useFilter = allMatching;
   const selectedCount = useFilter ? total : selectedIds.size;
+
+  function openWhatsApp() {
+    // Messaging every lead at once is never allowed: a filter-wide selection needs at least one filter.
+    if (useFilter && !bulkMessageFilterOf(filters)) {
+      toast.error("Apply a filter or search first: a WhatsApp template cannot be sent to every lead at once.");
+      return;
+    }
+    setWhatsAppOpen(true);
+  }
 
   function toggleAll(checked: boolean) {
     if (!data) return;
@@ -165,6 +177,7 @@ function LeadsPageContent() {
           onAssignManager={isAdmin ? () => setAssignManagerOpen(true) : undefined}
           onAssignSalesperson={isAdmin ? () => setAssignTelecallersOpen(true) : isManager ? () => setAssignSalespersonOpen(true) : undefined}
           // changing the status of a filter-wide selection is not offered: it only exists for explicit ids
+          onSendWhatsApp={isAdmin || isManager ? openWhatsApp : undefined}
           onUpdateStatus={isAdmin && !useFilter ? () => setUpdateStatusOpen(true) : undefined}
           // Two different deletions (Admin only): what is selected on this page, or every lead matching the filters across all pages.
           onDeletePage={isAdmin ? () => setDeleteMode("PAGE") : undefined}
@@ -258,6 +271,16 @@ function LeadsPageContent() {
           clearSelection();
         }}
       />
+      {isAdmin || isManager ? (
+        <BulkWhatsAppDialog
+          open={whatsAppOpen}
+          onOpenChange={setWhatsAppOpen}
+          // every lead matching the page's COMPLETE filter set (AI Agent filters included), or the explicitly ticked leads
+          selection={useFilter ? { filter: (bulkMessageFilterOf(filters) ?? {}) as never } : { leadIds: [...selectedIds] }}
+          selectedCount={selectedCount}
+          onFinished={clearSelection}
+        />
+      ) : null}
       <BulkUpdateStatusDialog
         open={updateStatusOpen}
         onOpenChange={setUpdateStatusOpen}

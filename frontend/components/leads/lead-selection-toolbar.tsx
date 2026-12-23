@@ -6,6 +6,7 @@ export function LeadSelectionToolbar({
   onClear,
   onAssignManager,
   onAssignSalesperson,
+  onSendWhatsApp,
   onUpdateStatus,
   onDeletePage,
   onDeleteMatching,
@@ -16,6 +17,8 @@ export function LeadSelectionToolbar({
   onClear: () => void;
   onAssignManager?: () => void;
   onAssignSalesperson?: () => void;
+  /** Send an approved Meta WhatsApp template to the selected leads (Admin / Manager). */
+  onSendWhatsApp?: () => void;
   onUpdateStatus?: () => void;
   /** Delete only the leads selected on this page (Admin). */
   onDeletePage?: () => void;
@@ -47,6 +50,11 @@ export function LeadSelectionToolbar({
         {onAssignSalesperson ? (
           <Button size="sm" onClick={onAssignSalesperson}>
             Assign Salesperson
+          </Button>
+        ) : null}
+        {onSendWhatsApp ? (
+          <Button size="sm" variant="outline" onClick={onSendWhatsApp} data-testid="send-whatsapp-template">
+            Send WhatsApp Template
           </Button>
         ) : null}
         {onUpdateStatus ? (

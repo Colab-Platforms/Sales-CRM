@@ -15,6 +15,7 @@ function fakeDb(seed: { leads?: any[]; conversations?: any[]; messages?: any[]; 
   const conversations: any[] = seed.conversations ?? [{ id: "c1", leadId: "lead-1", assignedToId: null }];
   const leads: any[] = seed.leads ?? [{ id: "lead-1", ownerId: "sales-a" }];
   const db = {
+    whatsAppFollowupRun: { async findFirst() { return null; } },
     whatsAppConversation: { async findUnique({ where }: any) { return conversations.find((c) => c.leadId === where.leadId) ?? null; } },
     lead: { async findFirst({ where }: any) { const id = where.AND ? where.AND[0].id : where.id; const scope = where.AND?.[1]; const lead = leads.find((l) => l.id === id); if (!lead) return null; if (scope?.ownerId && lead.ownerId !== scope.ownerId) return null; return lead; } },
     whatsAppMessage: {

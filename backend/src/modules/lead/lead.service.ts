@@ -177,7 +177,7 @@ class LeadService {
   }
 
   /** Every lead the caller may see that matches the filter, as ids (for "select all in this segment" bulk actions). Bounded, so a runaway filter cannot load the whole table. */
-  async resolveLeadIds(user: AuthUser, filter: LeadIdFilter): Promise<string[]> {
+  async resolveLeadIds(user: AuthUser, filter: LeadIdFilter | Partial<Omit<ListLeadsQuery, "page" | "limit">>): Promise<string[]> {
     const where = this.buildListWhere(user, { page: 1, limit: 1, ...filter });
     const ids: string[] = [];
     let cursor: string | undefined;

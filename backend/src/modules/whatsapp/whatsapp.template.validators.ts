@@ -36,6 +36,7 @@ const buttonSchema = z
     text: z.string().trim().min(1, "button text is required").max(BUTTON_TEXT_MAX, `button text must be ${BUTTON_TEXT_MAX} characters or fewer`),
     url: optional(z.url({ error: "button URL must be valid" }).max(2048)),
     dynamic: optional(z.boolean()),
+    payload: optional(z.string().trim().min(1).max(256, "button payload must be 256 characters or fewer")),
     phoneNumber: optional(z.string().trim().regex(/^\+?[1-9]\d{6,14}$/, "phone number must be a valid E.164 number, e.g. +919876543210")),
   })
   .refine((b) => b.type !== "URL" || Boolean(b.url), { error: "a URL button needs a URL", path: ["url"] })
