@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AlarmClock } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Inbox, Pencil, Trash2, History, ArrowRight } from "lucide-react";
+import { Inbox, MessagesSquare, Pencil, Trash2, History, ArrowRight } from "lucide-react";
 import {
   Table,
   TableBody,
@@ -15,7 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import {
   Dialog,
@@ -38,6 +38,7 @@ import {
 } from "@/components/follow-ups/follow-up-utils";
 import { useNow } from "@/components/follow-ups/use-now";
 import { cn } from "@/lib/utils";
+import { whatsappChatHref } from "@/lib/whatsapp-chat-href";
 import { EditLeadDialog } from "./edit-lead-dialog";
 import { DeleteLeadDialog } from "./delete-lead-dialog";
 import { ClickToCallButton, CallHistoryEntry } from "./calling";
@@ -438,6 +439,16 @@ export function LeadTable({
                       <span>{lead.mobile ?? "—"}</span>
                       <ClickToCallButton lead={lead} />
                       <CallHistoryButton lead={lead} />
+                      {lead.mobile ? (
+                        <Link
+                          href={whatsappChatHref(lead.id)}
+                          className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                          aria-label={`Open WhatsApp chat with ${lead.firstName}`}
+                          title="Open WhatsApp chat"
+                        >
+                          <MessagesSquare />
+                        </Link>
+                      ) : null}
                     </div>
                     {lead.email ? (
                       <div className="text-xs text-muted-foreground">
@@ -473,6 +484,11 @@ export function LeadTable({
                       {lead.aiAgent?.interested ? (
                         <span className="rounded-full bg-fuchsia-500/10 px-2 py-0.5 text-xs font-medium text-fuchsia-700 dark:text-fuchsia-400" title="The AI calling agent reported this customer as interested">
                           Interested {"–"} AI Agent
+                        </span>
+                      ) : null}
+                      {lead.whatsappInterested ? (
+                        <span className="rounded-full bg-green-500/10 px-2 py-0.5 text-xs font-medium text-green-700 dark:text-green-400" title="Tapped I'm Interested on WhatsApp">
+                          Interested {"–"} WhatsApp
                         </span>
                       ) : null}
                     </div>

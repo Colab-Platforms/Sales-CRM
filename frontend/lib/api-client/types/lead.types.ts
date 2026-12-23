@@ -97,6 +97,8 @@ export interface Lead {
   importBatch: LeadImportBatchRef | null;
   importData?: { lpl?: LplDetails } | null;
   lplStatus?: string | null;
+  /** Tapped "I'm Interested" on WhatsApp. Sent by the list only. */
+  whatsappInterested?: boolean;
   calls: Call[];
   /** The lead's pending call back / follow up reminder - empty when none is scheduled. */
   tasks: LeadFollowUp[];
