@@ -9,6 +9,7 @@ import { getErrorMessage } from "@/lib/api-client/client";
 import { authApi } from "@/lib/api-client/endpoints/auth.api";
 import { attendanceApi } from "@/lib/api-client/endpoints/attendance.api";
 import type { LoginPayload } from "@/lib/api-client/types/auth.types";
+import { hasShift } from "@/lib/attendance";
 import { clearDemoToken } from "@/lib/demo";
 
 export function useAuth() {
@@ -46,9 +47,9 @@ export function useAuth() {
       router.push("/demo");
       return;
     }
-    // Close the salesperson's shift while the token still works. Best effort: a failure must never
+    // Close the user's shift while the token still works. Best effort: a failure must never
     // trap someone in a logged-in state (the server also closes abandoned shifts on its own).
-    if (useAuthStore.getState().user?.role === "SALESPERSON") {
+    if (hasShift(useAuthStore.getState().user?.role)) {
       await attendanceApi.end().catch(() => {});
     }
     // Revoke the refresh cookie server-side too, so a copy of it dies with this logout. Best effort, same reasoning as above.

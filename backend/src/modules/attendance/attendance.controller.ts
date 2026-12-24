@@ -77,8 +77,8 @@ export const getMyShift = async (req: AuthRequest, res: Response): Promise<void>
   }
 };
 
-// The salesperson's presence line: while this stream is open the browser counts as connected. It only
-// carries that salesperson's own status events plus keep-alive pings (see attendance.presence.ts).
+// The user's own presence line: while this stream is open the browser counts as connected. It only
+// carries that person's own status events plus keep-alive pings (see attendance.presence.ts).
 export const streamMyPresence = async (req: AuthRequest, res: Response): Promise<void> => {
   const userId = req.user!.id;
   openEventStream(res);

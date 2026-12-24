@@ -1,4 +1,5 @@
 import type { AttendanceSummary, WorkStatus } from "@/lib/api-client/types/attendance.types";
+import type { Role } from "@/lib/api-client/types/auth.types";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -7,6 +8,11 @@ const HOUR = 60 * MINUTE;
 export const SHIFT_MS = 9 * HOUR;
 export const BREAK_LIMIT_MS = 1 * HOUR;
 export const PRODUCTIVE_TARGET_MS = 8 * HOUR;
+
+/** Who has a shift of their own (clock in, breaks, clock out). The server enforces the same list (SHIFT_ROLES). */
+export function hasShift(role: Role | undefined): boolean {
+  return role === "SALESPERSON" || role === "MANAGER" || role === "ADMIN";
+}
 
 export const STATUS_LABEL: Record<WorkStatus, string> = {
   ACTIVE: "Active",

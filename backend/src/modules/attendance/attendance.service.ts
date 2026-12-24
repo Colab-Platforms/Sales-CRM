@@ -152,7 +152,7 @@ class AttendanceService {
 
   // ---- status changes -----------------------------------------------------------------------
 
-  // A salesperson picking Active / a break / Team Huddle from the header dropdown.
+  // Someone picking Active / a break / Team Huddle from the header dropdown.
   async setManualStatus(userId: string, status: WorkStatus) {
     if (!MANUAL_STATUSES.has(status)) {
       throw new ApiError("That status is set automatically", STATUS_CODES.BAD_REQUEST);
@@ -370,7 +370,7 @@ class AttendanceService {
   private async publish(userId: string, status: WorkStatus, since: Date, sessionEnded: boolean): Promise<void> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { name: true, reportingManagerId: true },
+      select: { name: true, role: true, reportingManagerId: true },
     });
     if (!user) return;
     const event: StatusEvent = {
@@ -383,12 +383,13 @@ class AttendanceService {
       sessionEnded,
     };
     presence.sendToUser(userId, event);
-    presence.broadcastToTeam(event);
+    // The team board lists salespersons only, so a manager's or admin's own shift is not announced to it.
+    if (user.role === Role.SALESPERSON) presence.broadcastToTeam(event);
   }
 
   // ---- reads --------------------------------------------------------------------------------
 
-  // The salesperson's own clock. The 9h shift, 1h break allowance and 8h target are per DAY, so the
+  // The signed-in person's own clock. The 9h shift, 1h break allowance and 8h target are per DAY, so the
   // figures add up every shift they worked today: logging out and back in continues the same clock
   // instead of starting a fresh 9 hours. Time spent logged out is not counted.
   async getMine(userId: string) {
