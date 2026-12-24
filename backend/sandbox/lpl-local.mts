@@ -198,6 +198,32 @@ async function seedDemoLeads() {
   console.log("Seeded", report.created, "demo leads, all assigned to Yash under Aditya Tarkar.");
 }
 
+/** Leads for checking "I'm Interested" on the Leads page. The names say what each one is. */
+async function seedWhatsAppLeads() {
+  const { recordDistributorInterest } = await import("../src/modules/whatsapp/whatsapp.followup.service.js");
+  const csv = await prisma.source.create({ data: { name: "CSV Import", type: "CSV" } });
+  const whatsapp = await prisma.source.create({ data: { name: "WhatsApp Inbound", type: "WHATSAPP" } });
+  const samples = [
+    { name: "Tapped FromCsv", sourceId: csv.id, tapped: true, cart: false },
+    { name: "Tapped AbandonedCart", sourceId: csv.id, tapped: true, cart: true },
+    { name: "NoTap FromCsv", sourceId: csv.id, tapped: false, cart: false },
+    { name: "NoTap AbandonedCart", sourceId: csv.id, tapped: false, cart: true },
+    { name: "NoTap WroteOnWhatsApp", sourceId: whatsapp.id, tapped: false, cart: false },
+  ];
+  for (const [i, sample] of samples.entries()) {
+    const [firstName, lastName] = sample.name.split(" ");
+    const mobile = "+91900000000" + i;
+    const { id: leadId } = await prisma.lead.create({ data: { leadNumber: "WA-DEMO-" + i, firstName, lastName, mobile, normalizedMobile: mobile, sourceId: sample.sourceId } });
+    if (sample.cart) await prisma.abandonment.create({ data: { leadId, type: "CHECKOUT", detectedAt: new Date() } });
+    if (!sample.tapped) continue;
+    const text = "Yes, I'm Interested";
+    await prisma.whatsAppConversation.create({ data: { leadId, provider: "META" } });
+    const message = await prisma.whatsAppMessage.create({ data: { leadId, provider: "META", providerMessageId: "demo-" + i, direction: "INBOUND", messageType: "INTERACTIVE", status: "RECEIVED", body: text, interactive: { kind: "BUTTON_REPLY", text, payload: "DISTRIBUTOR_INTERESTED" }, receivedAt: new Date() } });
+    await recordDistributorInterest(prisma, { leadId, messageId: message.id, text });
+  }
+  console.log("Seeded", samples.length, "WhatsApp demo leads.");
+}
+
 async function run() {
   console.log("Preparing temporary local PostgreSQL…");
   const schema = execFileSync(process.execPath, [
@@ -215,8 +241,10 @@ async function run() {
   const server = app.listen(apiPort, host);
   try {
     await once(server, "listening");
-    if (demo) await seedDemoLeads();
-    else await verify(username, password);
+    if (demo) {
+      await seedDemoLeads();
+      await seedWhatsAppLeads();
+    } else await verify(username, password);
     if (checkOnly) return;
     console.log("Local CRM:", web + "/login", "\nUsername:", username, "\nTemporary password:", password);
     if (demo) console.log("Staff logins (same password for all):", demoPassword, "\n  test-aditya (manager) | test-yash | test-arun | test-chetan",

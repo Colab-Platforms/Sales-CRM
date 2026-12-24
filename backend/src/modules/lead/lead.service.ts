@@ -1,4 +1,4 @@
-import { leadListEligibility, leadListScope } from "./lead.listing.js";
+import { IN_LEAD_LIST, leadListEligibility, leadListScope, WHATSAPP_INTERESTED } from "./lead.listing.js";
 import { randomUUID } from "node:crypto";
 import { parse } from "csv-parse/sync";
 import { prisma } from "@/lib/prisma.js";
@@ -143,7 +143,7 @@ class LeadService {
   }
 
   async listLeads(user: AuthUser, query: ListLeadsQuery) {
-    const where = this.buildListWhere(user, query);
+    const where = await this.buildListWhere(user, query);
     const skip = (query.page - 1) * query.limit;
 
     const [data, total] = await Promise.all([
@@ -159,6 +159,8 @@ class LeadService {
       prisma.lead.count({ where }),
     ]);
 
+    const interested = data.length ? await prisma.lead.findMany({ where: { AND: [{ id: { in: data.map((lead) => lead.id) } }, WHATSAPP_INTERESTED] }, select: { id: true } }) : [];
+    const interestedIds = new Set(interested.map((lead) => lead.id));
     const sheetIds = data.filter(lead => lead.source?.code === "GOOGLE_SHEETS_LPL").map(lead => lead.id);
     const dispositions = sheetIds.length
       ? await prisma.$queryRaw<{ id: string; status: string | null }[]>`
@@ -166,7 +168,7 @@ class LeadService {
       : [];
     const lplStatuses = new Map(dispositions.map(row => [row.id, row.status]));
     return {
-      data: data.map((lead) => this.presentForRole({ ...lead, lplStatus: lplStatuses.get(lead.id), calls: [] as never[] }, user.role)),
+      data: data.map((lead) => this.presentForRole({ ...lead, lplStatus: lplStatuses.get(lead.id), whatsappInterested: interestedIds.has(lead.id), calls: [] as never[] }, user.role)),
       pagination: {
         page: query.page,
         limit: query.limit,
@@ -178,7 +180,7 @@ class LeadService {
 
   /** Every lead the caller may see that matches the filter, as ids (for "select all in this segment" bulk actions). Bounded, so a runaway filter cannot load the whole table. */
   async resolveLeadIds(user: AuthUser, filter: LeadIdFilter | Partial<Omit<ListLeadsQuery, "page" | "limit">>): Promise<string[]> {
-    const where = this.buildListWhere(user, { page: 1, limit: 1, ...filter });
+    const where = await this.buildListWhere(user, { page: 1, limit: 1, ...filter });
     const ids: string[] = [];
     let cursor: string | undefined;
     for (;;) {
@@ -222,10 +224,10 @@ class LeadService {
     return this.assignInChunks(ids, (chunk) => this.bulkAssignSalespersons(user.id, { ...body, leadIds: chunk }));
   }
 
-  private buildListWhere(user: AuthUser, query: ListLeadsQuery): Prisma.LeadWhereInput {
+  /** forDelete: leaves out the abandoned-cart and customer records that are listed only because they showed interest on WhatsApp, so a bulk delete never takes them. */
+  private async buildListWhere(user: AuthUser, query: ListLeadsQuery, forDelete = false): Promise<Prisma.LeadWhereInput> {
     const where: Prisma.LeadWhereInput = { ...this.buildScopeWhere(user) };
 
-    if (query.sourceId) where.sourceId = query.sourceId;
     // Campaign segment and customer classification: two independent filters (a VIP customer in the "Diwali Mega Sale" segment matches both).
     if (query.segmentId) where.segments = { some: { segmentId: query.segmentId } };
     if (query.customerClass) where.customerClass = query.customerClass;
@@ -235,13 +237,17 @@ class LeadService {
       where.workingStatus =
         user.role === Role.SALESPERSON && (status === "NEW" || status === "ASSIGNED") ? { in: ["NEW", "ASSIGNED"] } : status;
     }
-    // Lead stage only, and no cart-abandonment records (they live in the Abandoned Leads queue, even once worked/recovered): see lead.listing.ts, shared with the segment report.
-    Object.assign(where, leadListEligibility(query.lifecycleStage));
-
     // AI Agent filter: leads the AI calling agency made a request about (ONLY), or the leads it did not touch (EXCLUDE). Independent of the human assignment filters above and below.
     const aiConditions = aiAgentWhere(query.aiAgent, query.aiAgentIntent);
     // every extra condition goes into ONE AND list, so the column filters, the AI filters and the search all apply together
     const and: Prisma.LeadWhereInput[] = [...aiConditions];
+    // Which records belong in the Lead section: see lead.listing.ts, shared with the segment report.
+    and.push(forDelete || query.lifecycleStage === "CUSTOMER" ? leadListEligibility(query.lifecycleStage) : IN_LEAD_LIST);
+    if (query.sourceId) {
+      // The WhatsApp source also finds leads who showed interest on WhatsApp but first came from somewhere else (they keep their own source).
+      const source = await prisma.source.findUnique({ where: { id: query.sourceId }, select: { type: true } });
+      and.push(source?.type === "WHATSAPP" ? { OR: [{ sourceId: query.sourceId }, WHATSAPP_INTERESTED] } : { sourceId: query.sourceId });
+    }
     // Column filters: Lead (every word in first or last name), Contact (phone digits or e-mail), Priority, Created (inclusive IST days).
     const words = (query.name ?? "").split(/\s+/).filter(Boolean).slice(0, 6);
     for (const w of words) and.push({ OR: [{ firstName: { contains: w, mode: "insensitive" } }, { lastName: { contains: w, mode: "insensitive" } }] });
@@ -253,7 +259,7 @@ class LeadService {
     if (query.priority) where.priority = query.priority;
     const day = (d: string, plus = 0) => new Date(Date.parse(`${d}T00:00:00+05:30`) + plus * 86_400_000);
     if (query.createdFrom || query.createdTo) where.createdAt = { ...(query.createdFrom ? { gte: day(query.createdFrom) } : {}), ...(query.createdTo ? { lt: day(query.createdTo, 1) } : {}) };
-    if (and.length > 0) where.AND = and;
+    where.AND = and;
 
     if (query.assignment === "UNASSIGNED") {
       where.assignedManagerId = null;
@@ -532,19 +538,19 @@ class LeadService {
   // Only leads WITHOUT orders are deleted: an order (with its items, payments and shipments) and the customer record behind it are never removed by a bulk action. Leads that have orders are counted and reported as skipped.
   // Admin only (route), and the caller's own scope is applied again here. The selection is either explicit ids (the page being viewed) or a filter (every lead matching it, across all pages).
 
-  private bulkDeleteWhere(user: AuthUser, sel: { leadIds?: string[]; filter?: LeadIdFilter; all?: true }): { all: Prisma.LeadWhereInput; deletable: Prisma.LeadWhereInput } {
+  private async bulkDeleteWhere(user: AuthUser, sel: { leadIds?: string[]; filter?: LeadIdFilter; all?: true }): Promise<{ all: Prisma.LeadWhereInput; deletable: Prisma.LeadWhereInput }> {
     // all: every lead the Leads page lists for this caller (no filter at all); a filter / ids narrow it
     const all: Prisma.LeadWhereInput = sel.all
-      ? this.buildListWhere(user, { page: 1, limit: 1 })
+      ? await this.buildListWhere(user, { page: 1, limit: 1 }, true)
       : sel.filter
-      ? this.buildListWhere(user, { page: 1, limit: 1, ...sel.filter })
+      ? await this.buildListWhere(user, { page: 1, limit: 1, ...sel.filter }, true)
       : { AND: [this.buildScopeWhere(user), { id: { in: sel.leadIds ?? [] }, abandonments: { none: {} } }] };
     return { all, deletable: { AND: [all, { orders: { none: {} } }] } };
   }
 
   /** What a bulk delete would do right now: how many leads match, how many can be deleted, and how many are kept because they have orders. */
   async previewBulkDelete(user: AuthUser, sel: { leadIds?: string[]; filter?: LeadIdFilter; all?: true }) {
-    const { all, deletable } = this.bulkDeleteWhere(user, sel);
+    const { all, deletable } = await this.bulkDeleteWhere(user, sel);
     const [matched, deletableCount] = await Promise.all([prisma.lead.count({ where: all }), prisma.lead.count({ where: deletable })]);
     return { matched, deletable: deletableCount, skippedWithOrders: matched - deletableCount };
   }
@@ -554,7 +560,7 @@ class LeadService {
    * if the real number differs (leads were added, assigned away or already deleted since the preview) nothing is deleted and the user is asked to review again.
    */
   async bulkDeleteLeads(user: AuthUser, body: { leadIds?: string[]; filter?: LeadIdFilter; all?: true; expectedCount: number; continuation?: boolean }, budgetMs = 40_000) {
-    const { all, deletable } = this.bulkDeleteWhere(user, body);
+    const { all, deletable } = await this.bulkDeleteWhere(user, body);
     {
       const count = await prisma.lead.count({ where: deletable });
       // a first call must match exactly; a continuation may only find FEWER than were confirmed (some are already gone), never more

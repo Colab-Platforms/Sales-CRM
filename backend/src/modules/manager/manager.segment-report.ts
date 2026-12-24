@@ -6,7 +6,7 @@ import { CallStatus, LeadWorkingStatus, LifecycleStage, Role, TaskStatus, TaskTy
 import type { Prisma } from "../../../generated/prisma/client.js";
 import { safeCell } from "../report-automation/report-automation.xlsx.js";
 import { classify, type CallStatusFilter } from "./manager.metrics.js";
-import { leadListEligibility, leadListScope, NOT_IN_LEAD_LIST } from "../lead/lead.listing.js";
+import { IN_LEAD_LIST, leadListScope, NOT_IN_LEAD_LIST } from "../lead/lead.listing.js";
 import type { AnalyticsFilters, AnalyticsViewer } from "./manager.analytics.js";
 
 // SEGMENT LEAD REPORT. The members of one campaign segment (Segment + LeadSegment - the same segments the Leads section uses, built-in and custom) with their LEAD ACTIVITY. Read-only.
@@ -68,7 +68,7 @@ export function segmentLeadWhere(viewer: AnalyticsViewer, f: SegmentReportQuery,
   return {
     ...leadListScope(viewer),
     segments: { some: { segmentId: f.segmentId } },
-    ...(population === "listed" ? leadListEligibility() : population === "excluded" ? NOT_IN_LEAD_LIST : {}),
+    ...(population === "listed" ? IN_LEAD_LIST : population === "excluded" ? NOT_IN_LEAD_LIST : {}),
     ...(f.salespersonId ? { ownerId: f.salespersonId } : {}),
     ...(f.callStatus !== "ALL" ? { calls: { some: callsInPeriod(f) } } : {}),
   };

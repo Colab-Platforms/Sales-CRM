@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, MessageCircle, MessagesSquare, Plus, Search, Star } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -498,7 +499,9 @@ function ConversationDetailPanel({ leadId, onBack }: { leadId: string; onBack: (
 }
 
 export function WhatsAppInboxView() {
-  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null);
+  // The Leads pages link here with ?leadId=... to open that lead's chat straight away.
+  const searchParams = useSearchParams();
+  const [selectedLeadId, setSelectedLeadId] = useState<string | null>(searchParams.get("leadId") || null);
   const [createContactOpen, setCreateContactOpen] = useState(false);
   const [newChatOpen, setNewChatOpen] = useState(false);
   // Picking a contact from "New Chat" never fabricates a conversation - it just hands their leadId to

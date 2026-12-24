@@ -10,6 +10,7 @@ import {
   ExternalLink,
   History,
   MessageCircle,
+  MessagesSquare,
   NotebookPen,
   Pencil,
   Phone,
@@ -36,6 +37,7 @@ import { AbandonmentPanel } from "@/components/abandonment/abandonment-panel";
 import { LeadPreviousOrdersCard } from "@/components/abandonment/abandonment-customer-sections";
 import { getErrorMessage } from "@/lib/api-client/client";
 import { formatDateTime } from "@/lib/order-status";
+import { whatsappChatHref } from "@/lib/whatsapp-chat-href";
 import { LEAD_PRIORITY_LABELS } from "@/lib/customer-status";
 import type { LplDetails } from "@/lib/api-client/types/lead.types";
 
@@ -187,6 +189,16 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
               <MessageCircle className="size-3.5" />
               <span>Send WhatsApp</span>
             </button>
+          ) : null}
+
+          {lead.mobile ? (
+            <Link
+              href={whatsappChatHref(lead.id)}
+              className="sketch-press inline-flex items-center gap-1.5 rounded-xl border border-ink-line bg-card px-3.5 py-1.5 text-xs font-bold text-foreground shadow-xl shadow-black/5 hover:bg-muted"
+            >
+              <MessagesSquare className="size-3.5 text-primary" />
+              <span>Open Chat</span>
+            </Link>
           ) : null}
 
           {/* Reuses the exact same Create Order dialog/flow (product+variant selection, address
