@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma.js";
 import { Role, LeadWorkingStatus } from "../../../generated/prisma/enums.js";
 import type { AuthUser } from "@/middlewares/auth.js";
 import { statusForRole } from "@/lib/leadStatusView.js";
+import { leadListEligibility } from "@/modules/lead/lead.listing.js";
 import { cachedDuplicateCheckoutIds } from "../orders/abandoned.dashboard.canonical.js";
 
 type StatusCounts = Record<LeadWorkingStatus, number>;
@@ -157,17 +158,21 @@ class DashboardService {
   }
 
   private async adminDashboard() {
-    const [statusRows, totalLeads, usersByRole, totalGroups] = await Promise.all([
+    const [statusRows, totalLeads, usersByRole, totalGroups, unassignedLeads] = await Promise.all([
       prisma.lead.groupBy({ by: ["workingStatus"], where: ACTIVE_LEAD, _count: { _all: true } }),
       prisma.lead.count({ where: ACTIVE_LEAD }),
       prisma.user.groupBy({ by: ["role"], _count: { _all: true } }),
       prisma.group.count(),
+      // UNASSIGNED = no manager yet: exactly the Leads page's Unassigned filter (Lead stage, no abandoned-cart record, not deactivated).
+      // It is NOT the New status, which also includes leads a salesperson already owns.
+      prisma.lead.count({ where: { assignedManagerId: null, ...ACTIVE_LEAD, ...leadListEligibility() } }),
     ]);
 
     return {
       role: Role.ADMIN,
       totalLeads,
       totalGroups,
+      unassignedLeads,
       statusCounts: fillStatusCounts(statusRows),
       usersByRole: usersByRole.map((r) => ({ role: r.role, count: r._count._all })),
     };

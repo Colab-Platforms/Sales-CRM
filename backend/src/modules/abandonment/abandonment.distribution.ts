@@ -4,6 +4,7 @@ import type { AuthUser } from "@/middlewares/auth.js";
 import { getManagerTeam, type DbClient } from "@/lib/leadScope.js";
 import { abandonmentDateRangeBounds } from "./abandonment.filters.js";
 import type { AbandonmentDateRange } from "./abandonment.types.js";
+import { cachedDuplicateCheckoutIds } from "../orders/abandoned.dashboard.canonical.js";
 
 // Lead distribution of the abandoned-leads queue: how many abandoned checkouts exist, how many have a telecaller, and each telecaller's share.
 //
@@ -67,9 +68,16 @@ function scopeSql(user: AuthUser): Prisma.Sql {
   return Prisma.sql`AND false`; // any other role: nothing
 }
 
+/** A checkout re-entered under a new cart id is ONE row on the Abandoned Leads list, so its duplicate rows are left out of every count here too (same rule as the list). */
+async function notDuplicate(db: DbClient): Promise<Prisma.Sql> {
+  const dups = await cachedDuplicateCheckoutIds(db, { start: new Date(0) });
+  return dups.length > 0 ? Prisma.sql`AND a.id::text <> ALL(${dups}::text[])` : Prisma.empty;
+}
+
 const between = (col: Prisma.Sql, b: { gte: Date; lt: Date } | null) => (b ? Prisma.sql`(${col} >= ${b.gte} AND ${col} < ${b.lt})` : Prisma.sql`true`);
 
 async function countsByOwner(db: DbClient, user: AuthUser, range: AbandonmentDateRange, now: Date): Promise<CountRow[]> {
+  const dupSql = await notDuplicate(db);
   const period = abandonmentDateRangeBounds(range, now);
   const today = abandonmentDateRangeBounds("today", now)!;
   const yesterday = abandonmentDateRangeBounds("yesterday", now)!;
@@ -81,11 +89,12 @@ async function countsByOwner(db: DbClient, user: AuthUser, range: AbandonmentDat
            (COUNT(*) FILTER (WHERE ${between(Prisma.sql`a.detected_at`, yesterday)}))::int AS yesterday
     FROM abandonments a
     JOIN leads l ON l.id = a.lead_id
-    WHERE true ${scopeSql(user)}
+    WHERE true ${scopeSql(user)} ${dupSql}
     GROUP BY l.owner_id`;
 }
 
 async function assignmentsByUser(db: DbClient, user: AuthUser, range: AbandonmentDateRange, now: Date): Promise<AssignRow[]> {
+  const dupSql = await notDuplicate(db);
   const period = abandonmentDateRangeBounds(range, now);
   const today = abandonmentDateRangeBounds("today", now)!;
   return db.$queryRaw<AssignRow[]>`
@@ -95,7 +104,7 @@ async function assignmentsByUser(db: DbClient, user: AuthUser, range: Abandonmen
     FROM abandonments a
     JOIN leads l ON l.id = a.lead_id
     JOIN lead_assignments la ON la.lead_id = l.id AND la.is_current = true AND la.user_id = l.owner_id
-    WHERE true ${scopeSql(user)}
+    WHERE true ${scopeSql(user)} ${dupSql}
     GROUP BY la.user_id`;
 }
 
