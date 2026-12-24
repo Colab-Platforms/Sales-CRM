@@ -6,6 +6,7 @@ import STATUS_CODES from "@/utils/statusCodes.js";
 import {
   ActivityType,
   LeadWorkingStatus,
+  LifecycleStage,
   Role,
   UserStatus,
   WorkStatus,
@@ -169,6 +170,8 @@ class ManagerAnalyticsService {
     return prisma.lead.count({
       where: {
         OR: [{ ownerId: null }, { owner: { role: { not: Role.SALESPERSON } } }],
+        // Real leads only: a customer who already bought (synced from Shopify, never worked as a lead) is not waiting for a salesperson.
+        lifecycleStage: LifecycleStage.LEAD,
         createdAt: { gte: start, lt: end },
         workingStatus: { not: LeadWorkingStatus.DEACTIVATED },
         ...(sourceId ? { sourceId } : {}),
