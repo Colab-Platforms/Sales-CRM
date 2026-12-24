@@ -9,7 +9,7 @@ import { sourcesQueryOptions } from "@/lib/api-client/queries/source.queries";
 import { managersQueryOptions, adminSalespersonsQueryOptions } from "@/lib/api-client/queries/admin.queries";
 import { mySalespersonsQueryOptions } from "@/lib/api-client/queries/manager.queries";
 import { STATUS_LABELS, STATUS_ORDER } from "@/lib/status";
-import { hasActiveFilters } from "@/lib/lead-filter";
+import { hasActiveFilters, leadSourceOptions } from "@/lib/lead-filter";
 import type { LeadListParams } from "@/lib/api-client/types/lead.types";
 import type { LeadWorkingStatus } from "@/lib/api-client/types/dashboard.types";
 import type { Role } from "@/lib/api-client/types/auth.types";
@@ -77,7 +77,7 @@ export function LeadColumnFilters({ value, onChange, role, resetKey, onClearAll 
       <TableCell className="min-w-32">
         <select className={CELL} aria-label="Filter by source" value={value.sourceId ?? ""} onChange={(e) => set({ sourceId: empty(e.target.value) })}>
           <option value="">All sources</option>
-          {(sources.data ?? []).map((s) => (
+          {leadSourceOptions(sources.data ?? []).map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}
             </option>
