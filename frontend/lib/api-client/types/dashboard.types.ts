@@ -54,7 +54,7 @@ export interface AdminDashboard {
   role: "ADMIN";
   totalLeads: number;
   totalGroups: number;
-  /** Leads with no manager yet (the Leads page Unassigned filter). Optional so an older server shows a dash. */
+  /** Leads no salesperson holds yet (the Leads page Status: Unassigned). Optional so an older server shows a dash. */
   unassignedLeads?: number;
   statusCounts: StatusCounts;
   usersByRole: { role: string; count: number }[];

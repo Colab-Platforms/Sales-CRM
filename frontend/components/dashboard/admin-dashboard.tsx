@@ -38,7 +38,7 @@ export function AdminDashboardView({ data }: { data: AdminDashboard }) {
         <StatCard
           label="Unassigned"
           value={data.unassignedLeads ?? "—"}
-          hint="waiting on a manager"
+          hint="waiting for a salesperson"
           icon={UserCog}
           tone="amber"
         />

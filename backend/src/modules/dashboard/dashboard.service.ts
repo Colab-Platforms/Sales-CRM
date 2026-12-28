@@ -164,9 +164,9 @@ class DashboardService {
       prisma.lead.count({ where: ACTIVE_LEAD }),
       prisma.user.groupBy({ by: ["role"], _count: { _all: true } }),
       prisma.group.count(),
-      // UNASSIGNED = no manager yet: exactly the Leads page's Unassigned filter (Lead stage, no abandoned-cart record, not deactivated).
+      // UNASSIGNED = no salesperson holds the lead yet: exactly the Leads page's Status "Unassigned" option (Lead stage, no abandoned-cart record, not deactivated).
       // It is NOT the New status, which also includes leads a salesperson already owns.
-      prisma.lead.count({ where: { assignedManagerId: null, ...ACTIVE_LEAD, ...leadListEligibility() } }),
+      prisma.lead.count({ where: { ownerId: null, ...ACTIVE_LEAD, ...leadListEligibility() } }),
     ]);
 
     return {
