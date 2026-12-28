@@ -60,6 +60,11 @@ export interface ListLeadsQuery {
   aiAgentIntent?: "ALREADY_ORDERED" | "INTERESTED";
 }
 
+/** The list's filters, without paging. */
+export type LeadFilters = Omit<ListLeadsQuery, "page" | "limit">;
+
+export type ExportLeadsQuery = LeadFilters & { format: "xlsx" | "csv" };
+
 /** The filters a "select every lead in this segment" bulk action may carry instead of explicit ids. */
 export type LeadIdFilter = Partial<Pick<ListLeadsQuery, "segmentId" | "customerClass" | "assignment" | "sourceId" | "workingStatus" | "search" | "managerId" | "salespersonId" | "name" | "contact" | "priority" | "createdFrom" | "createdTo">>;
 

@@ -1,4 +1,5 @@
 import { IN_LEAD_LIST, leadListEligibility, leadListScope, WHATSAPP_INTERESTED } from "./lead.listing.js";
+import { LEAD_EXPORT_SELECT, type ExportLead } from "./lead.export.js";
 import { randomUUID } from "node:crypto";
 import { parse } from "csv-parse/sync";
 import { prisma } from "@/lib/prisma.js";
@@ -41,6 +42,7 @@ import type { User, Lead } from "../../../generated/prisma/client.js";
 import type { AuthUser } from "@/middlewares/auth.js";
 import type {
   LeadIdFilter,
+  LeadFilters,
   CreateLeadBody,
   UpdateLeadBody,
   ListLeadsQuery,
@@ -112,6 +114,7 @@ export { aiAgentTag };
 // The list screen loads a lead's call history only when a row is opened (GET calls), so a page of leads does not carry it.
 const { calls: _callHistory, ...leadPageInclude } = leadListInclude;
 
+const EXPORT_BATCH = 500;
 const MAX_FILTER_ASSIGN = 100_000;
 const BULK_DELETE_CHUNK = 500;
 const ASSIGN_CHUNK = 2500;
@@ -176,6 +179,26 @@ class LeadService {
         totalPages: Math.ceil(total / query.limit),
       },
     };
+  }
+
+  /**
+   * Every lead the list shows for these filters - or, given leadIds, only those of the ticked leads the caller may see - in the list's order, for the Excel / CSV download. Read in batches that continue after the last lead (not by page number), so a large file never sits in
+   * memory and a lead created meanwhile cannot make another one repeat or go missing.
+   */
+  async *exportBatches(user: AuthUser, { leadIds, ...filters }: LeadFilters & { leadIds?: string[] }, batchSize = EXPORT_BATCH): AsyncGenerator<ExportLead[]> {
+    const listed = await this.buildListWhere(user, { page: 1, limit: batchSize, ...filters });
+    const where: Prisma.LeadWhereInput = leadIds ? { AND: [listed, { id: { in: leadIds } }] } : listed;
+    let after: Prisma.LeadWhereInput = {};
+    for (;;) {
+      const leads = await prisma.lead.findMany({ where: { AND: [where, after] }, select: LEAD_EXPORT_SELECT, orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: batchSize });
+      const last = leads.at(-1);
+      if (!last) return;
+      const interested = await prisma.lead.findMany({ where: { AND: [{ id: { in: leads.map((lead) => lead.id) } }, WHATSAPP_INTERESTED] }, select: { id: true } });
+      const interestedIds = new Set(interested.map((lead) => lead.id));
+      yield leads.map((lead) => ({ ...lead, whatsappInterested: interestedIds.has(lead.id) }));
+      if (leads.length < batchSize) return;
+      after = { OR: [{ createdAt: { lt: last.createdAt } }, { createdAt: last.createdAt, id: { gt: last.id } }] };
+    }
   }
 
   /** Every lead the caller may see that matches the filter, as ids (for "select all in this segment" bulk actions). Bounded, so a runaway filter cannot load the whole table. */

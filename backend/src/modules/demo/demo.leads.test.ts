@@ -24,7 +24,7 @@ async function boot() {
   const start = (await call("POST", "/demo/session")).body.data;
   const t: Record<string, string> = {};
   for (const role of ["ADMIN", "MANAGER", "HR", "SALESPERSON"]) t[role] = (await call("POST", "/demo/session/role", start.accessToken, { role })).body.data.accessToken;
-  return { call, t, close: () => server.close() };
+  return { base, call, t, close: () => server.close() };
 }
 
 describe("lead workflows", () => {
@@ -108,6 +108,35 @@ describe("lead workflows", () => {
       }
       assert.deepEqual(seen, ["COMPLETED", "NO_ANSWER", "BUSY", "FAILED"]);
       assert.equal((await call("POST", "/demo/calling/leads/x/click-to-call", t.HR, {})).status, 403);
+    } finally {
+      close();
+    }
+  });
+});
+
+describe("lead download", () => {
+  it("gives every lead the filters match (not one page of them) as CSV and Excel, within the role", async () => {
+    const { base, call, t, close } = await boot();
+    try {
+      const download = (role: string, qs: string) => fetch(`${base}/demo/lead/leads/export?${qs}`, { headers: { authorization: `Bearer ${t[role]}` } });
+      for (const role of ["ADMIN", "MANAGER", "SALESPERSON"]) {
+        const { total } = (await call("GET", "/demo/lead/leads?workingStatus=INTERESTED&limit=1", t[role])).body.data.pagination;
+        const csv = await download(role, "format=csv&workingStatus=INTERESTED");
+        assert.equal(csv.status, 200);
+        const lines = (await csv.text()).split("\n");
+        assert.equal(lines.length - 1, total, role);
+        assert.equal(lines[0]!.includes("Manager"), role !== "SALESPERSON");
+        const xlsx = await download(role, "format=xlsx&workingStatus=INTERESTED");
+        assert.equal(xlsx.headers.get("x-export-rows"), String(total));
+      }
+      const ticked = ((await call("GET", "/demo/lead/leads?limit=5", t.SALESPERSON)).body.data.data as any[]).slice(0, 2);
+      const some = await fetch(`${base}/demo/lead/leads/export`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${t.SALESPERSON}` }, body: JSON.stringify({ format: "csv", leadIds: ticked.map((l) => l.id) }) });
+      assert.equal(some.status, 200);
+      const text = await some.text();
+      assert.equal(text.split("\n").length, 3, "the headings and the two ticked leads");
+      assert.ok(ticked.every((l) => text.includes(l.leadNumber)));
+      assert.equal((await download("HR", "format=csv")).status, 403);
+      assert.equal((await download("ADMIN", "format=pdf")).status, 400);
     } finally {
       close();
     }

@@ -71,7 +71,7 @@ export function describeRequestError(error: unknown, fallback: string): string {
 }
 
 /** Error text from a failed blob download (the server's JSON error arrives as a Blob). */
-async function blobError(error: unknown, fallback: string): Promise<Error> {
+export async function blobError(error: unknown, fallback: string): Promise<Error> {
   if (axios.isAxiosError(error) && error.response?.data instanceof Blob) {
     try {
       const parsed = JSON.parse(await error.response.data.text()) as { message?: string };

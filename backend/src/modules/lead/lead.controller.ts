@@ -3,11 +3,14 @@ import { sendResponse } from "@/utils/responseUtils.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
 import { logger } from "@/utils/logger.js";
 import LeadService from "./lead.service.js";
+import { sendLeadExport, type ExportFormat } from "./lead.export.js";
 import type { AuthRequest } from "@/middlewares/auth.js";
 import {
   validateCreateLeadSchema,
   validateUpdateLeadSchema,
   validateListLeadsQuerySchema,
+  validateExportLeadsQuerySchema,
+  validateExportSelectedLeadsSchema,
   validateBulkAssignManagerSchema,
   validateBulkAssignSalespersonSchema,
   validateAssignPlanSchema,
@@ -43,6 +46,44 @@ export const listLeads = async (req: AuthRequest, res: Response): Promise<void> 
   } catch (error: any) {
     sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
   }
+};
+
+/** Sends leads as a file. Streamed: the first leads are read before anything is sent, so a failure up to then is still a normal error answer. `what` says which leads they are, for the log. */
+async function sendLeadFile(req: AuthRequest, res: Response, format: ExportFormat, selection: Parameters<LeadService["exportBatches"]>[1], what: string): Promise<void> {
+  try {
+    const rows = await sendLeadExport(res, format, req.user!.role, leadService.exportBatches(req.user!, selection));
+    logger.info(`Lead export: user ${req.user!.id} (${req.user!.role}), ${rows} leads, ${format}, ${what}`);
+  } catch (error: any) {
+    if (res.headersSent) {
+      // Part of the file is already out. Cutting the connection makes the browser report a failed download; ending normally would pass off a short file as complete.
+      if (error?.code !== "ERR_STREAM_PREMATURE_CLOSE") logger.error(`Lead export stopped part-way: ${error?.name ?? "Error"} ${String(error?.message ?? "").replace(/\s+/g, " ").slice(0, 300)}`);
+      res.destroy();
+      return;
+    }
+    sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
+  }
+}
+
+/** The Leads page's list for the same filters and the same role, as a file. */
+export const exportLeads = async (req: AuthRequest, res: Response): Promise<void> => {
+  const { error, value } = validateExportLeadsQuerySchema(req.query);
+  if (error) {
+    sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
+    return;
+  }
+  const { format, ...filters } = value;
+  // Filter names only: a search can hold a phone number.
+  await sendLeadFile(req, res, format, filters, `filters: ${Object.keys(filters).join(", ") || "none"}`);
+};
+
+/** Only the leads ticked on the Leads page, as a file. */
+export const exportSelectedLeads = async (req: AuthRequest, res: Response): Promise<void> => {
+  const { error, value } = validateExportSelectedLeadsSchema(req.body);
+  if (error) {
+    sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
+    return;
+  }
+  await sendLeadFile(req, res, value.format, { leadIds: value.leadIds }, "ticked leads");
 };
 
 export const getBucketSummary = async (req: AuthRequest, res: Response): Promise<void> => {
