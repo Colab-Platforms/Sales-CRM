@@ -1,6 +1,7 @@
 import { Prisma } from "../../../generated/prisma/client.js";
 import type { DbClient } from "@/lib/leadScope.js";
 import { cartItemsKey } from "@/lib/checkoutCartKey.js";
+import { databaseKey } from "@/lib/prisma.js";
 
 // CANONICAL CHECKOUT RULE for the Abandoned Checkouts dashboard (total, cards, open-cart value, previous-period comparison, list, Excel export AND the trend chart all use it). Shiprocket gives a customer a NEW cart id
 // every time they re-enter checkout, so one real checkout can be stored as several rows. For one lead and one cart (same item list, order-independent and never empty; same cart value, present), in detection order:
@@ -125,8 +126,9 @@ const groupByLead = (rows: CheckoutRow[], into = new Map<string, string[]>()) =>
 };
 
 export async function cachedDuplicateCheckoutIds(db: Pick<DbClient, "$queryRaw">, from: { start: Date }, now: () => number = Date.now): Promise<string[]> {
-  const perDb = cache.get(db) ?? new Map<number, CacheEntry>();
-  cache.set(db, perDb);
+  const owner = databaseKey(db); // each side of the CRM keeps its own result
+  const perDb = cache.get(owner) ?? new Map<number, CacheEntry>();
+  cache.set(owner, perDb);
   const key = from.start.getTime();
   const at = now();
   const end = new Date(at + 86_400_000);
