@@ -21,6 +21,7 @@ import { redactSecrets } from "./whatsapp.redact.js";
 import { resolveTemplateVariables, withoutRepeatedCurrencySign, type TemplateVariableField, type VariableResolutionContext } from "./whatsapp.variable-resolver.js";
 import type { WhatsAppMessageSummary } from "./whatsapp.types.js";
 import { DISTRIBUTOR_FOLLOWUP_TEMPLATE_NAME, DISTRIBUTOR_INTERESTED_LABEL, DISTRIBUTOR_INTERESTED_PAYLOAD } from "./whatsapp.distributor-constants.js";
+import { offerButtonPayload } from "./whatsapp.quickreply-flows.js";
 import { isAiAdoption } from "../workspace/workspace.context.js";
 
 const MESSAGE_SELECT = {
@@ -143,6 +144,10 @@ export function quickReplyPayloads(components: Prisma.JsonValue, templateName?: 
     if (b?.type !== "QUICK_REPLY") return;
     if (typeof b.payload === "string" && b.payload.trim()) out.push({ index, payload: b.payload.trim() });
     else if (templateName === DISTRIBUTOR_FOLLOWUP_TEMPLATE_NAME && (b.text ?? "").trim() === DISTRIBUTOR_INTERESTED_LABEL) out.push({ index, payload: DISTRIBUTOR_INTERESTED_PAYLOAD });
+    else {
+      const offer = offerButtonPayload(templateName, b.text);
+      if (offer) out.push({ index, payload: offer });
+    }
   });
   return out;
 }
