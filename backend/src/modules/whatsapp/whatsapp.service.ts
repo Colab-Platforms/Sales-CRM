@@ -604,11 +604,12 @@ class WhatsAppService {
 
       // The distributor tapped "Yes, I'm Interested": record it as CRM activity and queue the information follow-up, in this same transaction (so a repeated delivery, dropped above, can never queue a second).
       let followupRunId: string | null = null;
-      // Main CRM only: AI Adoption sends no automatic replies (neither the distributor flow nor the digital growth offer).
-      if (provider === "META" && message.interactive && !isAiAdoption()) {
+      if (provider === "META" && message.interactive) {
         const replied = message.replyToProviderMessageId ? await tx.whatsAppMessage.findFirst({ where: { provider, providerMessageId: message.replyToProviderMessageId }, select: { templateName: true } }) : null;
-        if (isDistributorInterest(message.interactive, replied?.templateName)) followupRunId = await recordDistributorInterest(tx, { leadId, messageId: row.id, text: message.interactive.text });
-        else {
+        if (isDistributorInterest(message.interactive, replied?.templateName)) {
+          // Main CRM only: AI Adoption has no distributor flow.
+          if (!isAiAdoption()) followupRunId = await recordDistributorInterest(tx, { leadId, messageId: row.id, text: message.interactive.text });
+        } else {
           // A button of the digital growth offer ("Register to Confirm" / "Book a Free Demo"): at most one flow matches, so one tap queues one confirmation.
           const flow = matchQuickReplyFlow(message.interactive, replied?.templateName);
           if (flow) followupRunId = await recordQuickReplySelection(tx, { leadId, messageId: row.id, flow, text: message.interactive.text });

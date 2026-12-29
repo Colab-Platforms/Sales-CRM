@@ -7,6 +7,7 @@ import { redactSecrets } from "./whatsapp.redact.js";
 import type { InboundInteractive } from "./whatsapp.provider.js";
 import WhatsAppMessagingService, { TEMPLATE_STATUS_MESSAGES } from "./whatsapp.messaging.service.js";
 import { DISTRIBUTOR_FOLLOWUP_TEMPLATE_NAME, DISTRIBUTOR_INFO_TEMPLATE_NAME, DISTRIBUTOR_INTERESTED_LABEL, DISTRIBUTOR_INTERESTED_PAYLOAD } from "./whatsapp.distributor-templates.js";
+import { forEachWorkspace } from "../workspace/workspace.jobs.js";
 import { FLOW_DEMO, parseDemoDetails, quickReplyFlowByName, type QuickReplyFlow } from "./whatsapp.quickreply-flows.js";
 
 // Distributor follow-up automation: the distributor taps "Yes, I'm Interested" -> the Distributor Information template is sent in the SAME conversation.
@@ -223,15 +224,22 @@ export class WhatsAppFollowupService {
 }
 
 const SWEEP_MS = 30_000;
+/** One round, for both sides of the CRM: settle interrupted sends and resume untried follow-ups. */
+export async function sweepFollowups(): Promise<void> {
+  await forEachWorkspace("WhatsApp follow-up sweep", async () => {
+    const svc = new WhatsAppFollowupService();
+    await svc.recoverStale();
+    await svc.resumePending();
+  });
+}
+
 /** Background sweep: settle interrupted sends and resume untried follow-ups. */
 export function startFollowupSweeper(): { stop(): void } {
   let stopped = false;
   let timer: NodeJS.Timeout | null = null;
   const tick = async () => {
     try {
-      const svc = new WhatsAppFollowupService();
-      await svc.recoverStale();
-      await svc.resumePending();
+      await sweepFollowups();
     } catch (error) {
       logger.error("Distributor follow-up sweep failed", error instanceof Error ? error.message : String(error));
     }

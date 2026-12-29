@@ -114,6 +114,8 @@ New folder `backend/src/modules/workspace/`:
 
 **Replies to bulk messages.** In the main CRM, a bulk send moves the chat to "Lead Distributors". On the AI Adoption side it stays in the normal Inbox, the Lead Distributors tab is hidden, and the automatic distributor reply is off. Chats where the customer has replied come first, the newest reply on top (owner's decision, 2026-12-29).
 
+**Digital growth offer.** The two buttons of `digital_growth_offer_1` are answered automatically on both sides ("Register to Confirm": `registration_confirmation`, "Book a Free Demo": `free_demo_confirmation`), by the side that sent the offer (owner's decision, 2026-12-29).
+
 **STOP replies** (added with the owner's approval). A reply of exactly STOP, or a tap on Meta's "Stop promotions" button, opts that phone number out on both sides. Every bulk send and campaign checks this when it is prepared and again before each message. START undoes it. A single template sent by hand and the main CRM's automations do not check it; the owner chose to leave that as it is. The number stays opted out when its lead is deleted (table `whatsapp_opt_outs`, on both sides).
 
 ### 6. Background jobs
