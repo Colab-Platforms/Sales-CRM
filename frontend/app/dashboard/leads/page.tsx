@@ -25,6 +25,7 @@ import { BulkDeleteLeadsDialog, type BulkDeleteMode } from "@/components/leads/b
 import { NativeSelect } from "@/components/ui/native-select";
 import { idFilterOf } from "@/lib/lead-filter";
 import { LeadColumnFilters } from "@/components/leads/lead-column-filters";
+import { LeadDownloadMenu } from "@/components/leads/lead-download-menu";
 import { LplSync } from "@/components/leads/lpl-sync";
 import { isDemoUser } from "@/lib/demo";
 import { BulkWhatsAppDialog } from "@/components/leads/bulk-whatsapp-dialog";
@@ -193,6 +194,9 @@ function LeadsPageContent() {
         ) : (
           <span />
         )}
+      <div className="flex flex-wrap items-center justify-end gap-4">
+      {/* ticked leads: only those. "Select all N matching" is the filters themselves. */}
+      <LeadDownloadMenu filters={filters} total={total} selectedIds={useFilter ? [] : [...selectedIds]} />
       <div className="flex items-center justify-end gap-2 text-sm" data-testid="page-size">
         <label htmlFor="lead-page-size" className="text-xs text-muted-foreground">
           Records per page
@@ -214,6 +218,7 @@ function LeadsPageContent() {
             </option>
           ))}
         </NativeSelect>
+      </div>
       </div>
       </div>
 

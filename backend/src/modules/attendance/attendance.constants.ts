@@ -1,7 +1,10 @@
-import { CallStatus, WorkStatus } from "../../../generated/prisma/enums.js";
+import { CallStatus, Role, WorkStatus } from "../../../generated/prisma/enums.js";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+
+// Who has a shift of their own: clocks in, takes breaks and clocks out.
+export const SHIFT_ROLES: readonly Role[] = [Role.SALESPERSON, Role.MANAGER, Role.ADMIN];
 
 export const SHIFT_MS = 9 * HOUR;
 export const BREAK_LIMIT_MS = 1 * HOUR;
@@ -38,7 +41,7 @@ export const BREAK_STATUSES: ReadonlySet<WorkStatus> = new Set([
   WorkStatus.BIO_BREAK,
 ]);
 
-// Statuses a salesperson may pick themselves. ON_CALL / IDLE / OFFLINE are set by the system only.
+// Statuses a person may pick themselves. ON_CALL / IDLE / OFFLINE are set by the system only.
 export const MANUAL_STATUSES: ReadonlySet<WorkStatus> = new Set([
   WorkStatus.ACTIVE,
   WorkStatus.TEA_BREAK,

@@ -4,6 +4,7 @@ import type {
   CreateLeadBody,
   UpdateLeadBody,
   ListLeadsQuery,
+  ExportLeadsQuery,
   BulkAssignManagerBody,
   BulkAssignSalespersonBody,
   AssignPlanGroupBody,
@@ -82,6 +83,17 @@ const listLeadsQuerySchema = z.object({
   aiAgent: z.enum(["ONLY", "EXCLUDE"]).optional(),
   aiAgentIntent: z.enum(["ALREADY_ORDERED", "INTERESTED"]).optional(),
 });
+
+// The download takes exactly the list's filters. Strict: a filter the server does not know is refused, because ignoring it would put more leads in the file than the page shows.
+const exportLeadsQuerySchema = listLeadsQuerySchema.omit({ page: true, limit: true }).extend({ format: z.enum(["xlsx", "csv"], { error: "Choose Excel or CSV" }) }).strict();
+
+// Ticked leads: exactly these. The list is required, so a selection that got lost can never turn into "every lead". 2,000 ids fit in one request body; more than that is a filter.
+const exportSelectedLeadsSchema = z
+  .object({
+    format: exportLeadsQuerySchema.shape.format,
+    leadIds: z.array(z.string().guid()).min(1, "No leads selected").max(2000, "At most 2,000 ticked leads can be downloaded at once. Use the filters for more."),
+  })
+  .strict();
 
 // "Every lead matching this filter" (e.g. a whole segment) instead of an explicit id list, which could not carry tens of thousands of ids.
 const leadIdFilterObject = z
@@ -183,6 +195,10 @@ export const validateUpdateLeadSchema = (body: unknown) => validateSchema<Update
 
 export const validateListLeadsQuerySchema = (query: unknown) =>
   validateSchema<ListLeadsQuery>(listLeadsQuerySchema, query);
+
+export const validateExportLeadsQuerySchema = (query: unknown) => validateSchema<ExportLeadsQuery>(exportLeadsQuerySchema, query);
+
+export const validateExportSelectedLeadsSchema = (body: unknown) => validateSchema<{ format: ExportLeadsQuery["format"]; leadIds: string[] }>(exportSelectedLeadsSchema, body);
 
 export const validateBulkAssignManagerSchema = (body: unknown) =>
   validateSchema<Omit<BulkAssignManagerBody, "leadIds"> & { leadIds?: string[] }>(bulkAssignManagerSchema, body);

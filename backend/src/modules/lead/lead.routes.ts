@@ -1,6 +1,8 @@
 import { Router } from "express";
 import {
   listLeads,
+  exportLeads,
+  exportSelectedLeads,
   getLead,
   getBucketSummary,
   createLead,
@@ -30,6 +32,10 @@ router.use(requireAuth);
 router.use("/lpl", requireRole(Role.ADMIN), lplAdmin);
 
 router.get("/leads", requireRole(Role.ADMIN, Role.MANAGER, Role.SALESPERSON), listLeads);
+// Excel / CSV download of what the list shows for the same filters. Before /leads/:id, which would take "export" for an id.
+router.get("/leads/export", requireRole(Role.ADMIN, Role.MANAGER, Role.SALESPERSON), exportLeads);
+// The same file for only the ticked leads (a POST because the ids do not fit in an address).
+router.post("/leads/export", requireRole(Role.ADMIN, Role.MANAGER, Role.SALESPERSON), exportSelectedLeads);
 router.get("/leads/bucket/summary", requireRole(Role.MANAGER), getBucketSummary);
 router.get("/leads/:id", requireRole(Role.ADMIN, Role.MANAGER, Role.SALESPERSON), getLead);
 router.get("/leads/:id/assignments", requireRole(Role.ADMIN, Role.MANAGER, Role.SALESPERSON), getAssignmentHistory);

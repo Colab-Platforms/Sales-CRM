@@ -1,4 +1,6 @@
+import axios from "axios";
 import { apiClient } from "../client";
+import { blobError } from "./abandonment.recordings.api";
 import type { ApiEnvelope } from "../types/common.types";
 import type {
   BucketKind,
@@ -21,11 +23,25 @@ import type {
   ImportPreviewResult,
   Lead,
   LeadAssignmentRecord,
+  LeadExportFormat,
   LeadListParams,
   LeadListResult,
   LplStatus,
   UpdateLeadPayload,
 } from "../types/lead.types";
+
+type LeadFile = { blob: Blob; fileName: string };
+
+async function leadFile(format: LeadExportFormat, request: () => Promise<{ data: Blob }>): Promise<LeadFile> {
+  try {
+    const { data } = await request();
+    const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10); // today in India
+    return { blob: data, fileName: `leads-${day}.${format}` };
+  } catch (error) {
+    if (axios.isAxiosError(error) && !error.response) throw new Error("The download did not finish: the connection to the server was lost. Please try again.");
+    throw await blobError(error, "The download could not be completed. Please try again.");
+  }
+}
 
 export const leadApi = {
   async lplStatus(): Promise<LplStatus> {
@@ -40,6 +56,16 @@ export const leadApi = {
   async listLeads(params: LeadListParams): Promise<LeadListResult> {
     const res = await apiClient.get<ApiEnvelope<LeadListResult>>("/lead/leads", { params });
     return res.data.data;
+  },
+
+  /** Every lead the list matches for these filters, as an Excel or CSV file. Takes the list's own filters as they are, so the file cannot hold more or fewer leads than the page counts. */
+  exportLeads(filters: Omit<LeadListParams, "page" | "limit">, format: LeadExportFormat): Promise<LeadFile> {
+    return leadFile(format, () => apiClient.get<Blob>("/lead/leads/export", { params: { ...filters, format }, responseType: "blob" }));
+  },
+
+  /** Only the ticked leads, as an Excel or CSV file. */
+  exportSelectedLeads(leadIds: string[], format: LeadExportFormat): Promise<LeadFile> {
+    return leadFile(format, () => apiClient.post<Blob>("/lead/leads/export", { format, leadIds }, { responseType: "blob" }));
   },
 
   async getBucketSummary(kind: BucketKind = "LEAD"): Promise<BucketSummaryRow[]> {

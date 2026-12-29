@@ -75,7 +75,8 @@ export function mapLead(w: DemoWorld, l: DemoLead) {
   };
 }
 
-export function listLeads(w: DemoWorld, v: Viewer, q: Q) {
+/** Every lead the list's filters match, in the list's order: the pages of the list, and the whole of a download. */
+function matchingLeads(w: DemoWorld, v: Viewer, q: Q): DemoLead[] {
   let rows = leadsFor(w, v);
   const search = str(q.search)?.toLowerCase();
   if (search) rows = rows.filter((l) => `${l.firstName} ${l.lastName} ${l.leadNumber} ${l.mobile} ${l.email}`.toLowerCase().includes(search));
@@ -95,12 +96,37 @@ export function listLeads(w: DemoWorld, v: Viewer, q: Q) {
   if (str(q.createdFrom)) rows = rows.filter((l) => l.createdAt >= Date.parse(`${q.createdFrom}T00:00:00+05:30`));
   if (str(q.createdTo)) rows = rows.filter((l) => l.createdAt < Date.parse(`${q.createdTo}T00:00:00+05:30`) + DAY);
   if (q.bucket === "TODAY") rows = rows.filter((l) => l.createdAt >= istMidnight(w.builtAt));
-  rows = [...rows].sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? 1 : -1));
+  return [...rows].sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? 1 : -1));
+}
+
+export function listLeads(w: DemoWorld, v: Viewer, q: Q) {
+  const rows = matchingLeads(w, v, q);
   const limit = Math.min(Math.max(num(q.limit, 20), 1), 100);
   const total = rows.length;
   const totalPages = Math.max(1, Math.ceil(total / limit));
   const page = Math.min(Math.max(num(q.page, 1), 1), totalPages);
   return { data: rows.slice((page - 1) * limit, page * limit).map((l) => mapLead(w, l)), pagination: { page, limit, total, totalPages } };
+}
+
+/** The lead download: the real file's main columns, from the demo's own data. With leadIds, only those leads. */
+export function leadExport(w: DemoWorld, v: Viewer, q: Q, leadIds?: string[]): { headers: string[]; rows: unknown[][] } {
+  const time = (ms: number | string) => new Date((typeof ms === "string" ? Date.parse(ms) : ms) + 5.5 * HOUR).toISOString().slice(0, 16).replace("T", " ");
+  const label = (code: string) => (code === "DND" ? code : code.charAt(0) + code.slice(1).toLowerCase().replaceAll("_", " "));
+  const users = userMap(w);
+  const withManager = v.role !== "SALESPERSON";
+  const headers = ["Lead number", "Name", "Phone", "Email", "Location", "Source", "Status", "Priority", ...(withManager ? ["Manager"] : []), "Salesperson", "Requirement", "Created (IST)", "Next follow-up (IST)", "Follow-up type", "Call attempts", "Answered calls", "Notes"];
+  const rows = matchingLeads(w, v, q).filter((l) => !leadIds || leadIds.includes(l.id)).map((l) => {
+    const lead = mapLead(w, l);
+    const next = lead.tasks[0];
+    const calls = w.calls.filter((c) => c.leadId === l.id);
+    const notes = w.notes.filter((n) => n.leadId === l.id && n.type === "NOTE" && n.description).sort((a, b) => b.at - a.at);
+    return [
+      l.leadNumber, `${l.firstName} ${l.lastName}`.trim(), l.mobile, l.email, l.location, lead.source?.name ?? "", label(!withManager && l.workingStatus === "ASSIGNED" ? "NEW" : l.workingStatus), label(l.priority), ...(withManager ? [lead.assignedManager?.name ?? ""] : []), lead.owner?.name ?? "",
+      l.requirement, time(l.createdAt), next ? time(next.scheduledAt) : "", next ? (next.type === "CALLBACK" ? "Call back" : "Follow up") : "", calls.length, calls.filter((c) => c.durationSeconds > 0).length,
+      notes.map((n) => `${time(n.at)}, ${users.get(n.actorId)?.name ?? "Demo"}: ${n.description}`).join(" | "),
+    ];
+  });
+  return { headers, rows };
 }
 
 export const findLead = (w: DemoWorld, v: Viewer, id: string): DemoLead | undefined => leadsFor(w, v).find((l) => l.id === id);

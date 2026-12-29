@@ -348,7 +348,8 @@ export class HrmsReportingService {
         const perf = telecallers ? new Map(telecallers.map((t) => [t.employeeId, t])) : null;
         return users.map((u) => {
           let attendance: object | null = null;
-          if (tracked.has(u.id)) {
+          // Managers and admins clock in too, but their attendance is not part of any report yet.
+          if (u.role === Role.SALESPERSON && tracked.has(u.id)) {
             const mine = sessions.filter((s) => s.userId === u.id);
             const byDay = new Map<string, SessionForDay[]>();
             for (const s of mine) byDay.set(istDay(s.startedAt), [...(byDay.get(istDay(s.startedAt)) ?? []), { startedAt: s.startedAt, endedAt: s.endedAt, endReason: s.endReason, lastSeenAt: s.lastSeenAt, logs: s.statusLogs }]);
@@ -376,7 +377,7 @@ export class HrmsReportingService {
       availability,
       basis: {
         employees: "Every CRM user. employeeId is the stable CRM user id - HRMS must map it to its own employee ids explicitly; the two are never assumed equal.",
-        attendance: "From the CRM's work sessions, one record per Asia/Kolkata day by the day a session STARTED, with the CRM's own PRESENT / ABSENT rule (absence counted only after the 09:45 cut-off, never before joining or before tracking began). null = this user has never clocked in (not tracked).",
+        attendance: "From the CRM's work sessions, one record per Asia/Kolkata day by the day a session STARTED, with the CRM's own PRESENT / ABSENT rule (absence counted only after the 09:45 cut-off, never before joining or before tracking began). null = this user has never clocked in (not tracked), or is not a telecaller (attendance is reported for telecallers only).",
         incentives: "Whole-month incentive records for every month the range touches (they are not prorated to the range).",
         performance: "Telecaller figures (same as /telecallers) for ACTIVE telecallers; null for other roles and for deactivated telecallers.",
       },

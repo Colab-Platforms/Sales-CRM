@@ -1,8 +1,9 @@
 // Demo lead workflows: create, edit, status and follow-up reminders, assign, delete, and SIMULATED calls. Role gates mirror lead.routes.ts and calling.routes.ts. Everything
 // changes only the session's own in-memory world; a "call" is a made-up record - no telephony provider is involved (demo.isolation.test.ts enforces that).
-import type { Request, Router } from "express";
+import type { Request, Response, Router } from "express";
 import { DAY, HOUR, WORKING_STATUSES, demoId, type DemoCall, type DemoLead, type DemoWorld, type WorkingStatus } from "./demo.data.js";
 import type { Ctx } from "./demo.admin.js";
+import { sendCsv, sendXlsx, xlsxBuffer } from "./demo.export.js";
 import { logAudit } from "./demo.money.js";
 import * as views from "./demo.views.js";
 
@@ -19,6 +20,18 @@ export function registerLeads(router: Router, c: Ctx): void {
 
   // HR has no leads in the real CRM: every lead and call route refuses it
   router.use(["/lead", "/calling/leads", "/calling/calls", "/tasks"], (req, res, next) => (v(req).role === "HR" ? fail(res, 403, "Forbidden") : next()));
+  const sendLeads = async (res: Response, format: unknown, { headers, rows }: ReturnType<typeof views.leadExport>) => {
+    if (format !== "csv" && format !== "xlsx") return void fail(res, 400, "Choose Excel or CSV");
+    if (format === "csv") return void sendCsv(res, "demo-leads.csv", headers, rows);
+    sendXlsx(res, await xlsxBuffer("Leads", headers, rows), "demo-leads.xlsx", rows.length);
+  };
+  router.get("/lead/leads/export", any3, (req, res) => sendLeads(res, req.query.format, views.leadExport(w(req), v(req), req.query)));
+  // only the ticked leads
+  router.post("/lead/leads/export", any3, (req, res) => {
+    const { format, leadIds } = body(req);
+    if (!Array.isArray(leadIds) || leadIds.length === 0) return void fail(res, 400, "No leads selected");
+    return sendLeads(res, format, views.leadExport(w(req), v(req), {}, leadIds.map(String)));
+  });
   router.get("/lead/leads/bucket/summary", roles("MANAGER"), (req, res) => ok(res, views.bucketSummary(w(req), v(req))));
 
   const reminder = (world: DemoWorld, lead: DemoLead, userId: string, status: WorkingStatus, whenIso: unknown, note: unknown): string | null => {

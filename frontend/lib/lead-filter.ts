@@ -31,5 +31,14 @@ export function idFilterOf(filters: Omit<LeadListParams, "page" | "limit">): Lea
   return Object.keys(out).length > 0 ? (out as LeadIdFilter) : null;
 }
 
+/**
+ * The sources offered by the Leads table's Source filter. Importing a file creates a source for every name in its Source column, so "WhatsApp" and "WHATSAP" sit beside the real inbound source (type WHATSAPP),
+ * the only one the server matches WhatsApp leads on. Those look-alikes are left out whenever the real one exists.
+ */
+export function leadSourceOptions<T extends { name: string; type: string }>(sources: T[]): T[] {
+  if (!sources.some((s) => s.type === "WHATSAPP")) return sources;
+  return sources.filter((s) => s.type === "WHATSAPP" || !/whats\s*ap/i.test(s.name));
+}
+
 // Page-size options for the All Leads list (kept out of the page file: a Next.js page may only export its default component).
 export const PAGE_SIZES = [20, 50, 100] as const;

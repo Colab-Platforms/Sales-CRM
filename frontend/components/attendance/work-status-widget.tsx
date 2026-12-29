@@ -26,6 +26,7 @@ import {
   STATUS_DOT,
   STATUS_LABEL,
   formatClock,
+  hasShift,
   tickSummary,
   todayInReportZone,
 } from "@/lib/attendance";
@@ -33,10 +34,10 @@ import { cn } from "@/lib/utils";
 
 const MANUAL_OPTIONS: ManualWorkStatus[] = ["ACTIVE", "TEA_BREAK", "LUNCH_BREAK", "BIO_BREAK", "TEAM_HUDDLE"];
 
-/** The salesperson's open shift with every figure ticking in the browser from the last server snapshot. */
+/** The signed-in user's open shift with every figure ticking in the browser from the last server snapshot. */
 function useLiveShift() {
-  const role = useAuthStore((s) => s.user?.role);
-  const { data, dataUpdatedAt, isSuccess } = useQuery({ ...myShiftQueryOptions(), enabled: role === "SALESPERSON" });
+  const worksShifts = hasShift(useAuthStore((s) => s.user?.role));
+  const { data, dataUpdatedAt, isSuccess } = useQuery({ ...myShiftQueryOptions(), enabled: worksShifts });
   const now = useNow(1000);
 
   const session = data?.session && !data.session.endedAt ? data.session : null;
@@ -44,7 +45,7 @@ function useLiveShift() {
     () => (session ? tickSummary(session.summary, session.status, now - dataUpdatedAt) : null),
     [session, now, dataUpdatedAt],
   );
-  return { isSalesperson: role === "SALESPERSON", session, live, loaded: isSuccess };
+  return { worksShifts, session, live, loaded: isSuccess };
 }
 
 function StatRow({ label, value, limit, warn }: { label: string; value: string; limit?: string; warn?: boolean }) {
@@ -64,8 +65,8 @@ function StatRow({ label, value, limit, warn }: { label: string; value: string; 
  * screens; `inline` is the compact version that sits beside the status menu on smaller ones.
  */
 export function ShiftTimer({ variant }: { variant: "center" | "inline" }) {
-  const { isSalesperson, session, live } = useLiveShift();
-  if (!isSalesperson || !session || !live) return null;
+  const { worksShifts, session, live } = useLiveShift();
+  if (!worksShifts || !session || !live) return null;
 
   const over = live.shiftOverrunMs > 0;
   const clock = over ? `+${formatClock(live.shiftOverrunMs)}` : formatClock(live.shiftRemainingMs);
@@ -131,16 +132,16 @@ export function ShiftLimitToasts() {
 }
 
 /**
- * Salesperson-only status control: shows the current status and lets them switch between Active,
+ * Status control for everyone who works shifts: shows the current status and lets them switch between Active,
  * the three breaks and Team Huddle. On a call / Idle are set automatically, so they are not options.
  */
 export function WorkStatusMenu() {
-  const { isSalesperson, session, live, loaded } = useLiveShift();
+  const { worksShifts, session, live, loaded } = useLiveShift();
   const setStatus = useSetWorkStatusMutation();
   const clockIn = useStartShiftMutation();
   const clockOut = useEndShiftMutation();
 
-  if (!isSalesperson || !loaded) return null;
+  if (!worksShifts || !loaded) return null;
   if (!session || !live) {
     return (
       <Button

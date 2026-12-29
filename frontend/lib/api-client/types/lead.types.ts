@@ -123,6 +123,8 @@ export interface LeadListResult {
   pagination: LeadListPagination;
 }
 
+export type LeadExportFormat = "xlsx" | "csv";
+
 export interface LeadListParams {
   page?: number;
   limit?: number;
