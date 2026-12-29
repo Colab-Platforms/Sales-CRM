@@ -23,7 +23,8 @@ import { normalizeMobile } from "@/lib/leadIdentity.js";
 import LeadService from "../lead/lead.service.js";
 import WhatsAppConversationService from "./whatsapp.conversation.service.js";
 import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
-import { WhatsAppFollowupService, isDistributorInterest, recordDistributorInterest } from "./whatsapp.followup.service.js";
+import { WhatsAppFollowupService, captureDemoDetails, isDistributorInterest, recordDistributorInterest, recordQuickReplySelection } from "./whatsapp.followup.service.js";
+import { matchQuickReplyFlow } from "./whatsapp.quickreply-flows.js";
 import WhatsAppOrderConversationService from "./whatsapp.order-conversation.service.js";
 import { buildConversationWhere, buildMessageWhere, mapMessageHistoryItem, scopedMessageWhere, whatsAppReadScope, canViewAllWhatsAppConversations } from "./whatsapp.history.filters.js";
 import type { ConversationListResult, ConversationSummary, ListConversationsQuery, ListMessagesQuery, UnmatchedConversation, WhatsAppMessageHistoryItem, WhatsAppMessageListResult } from "./whatsapp.history.types.js";
@@ -590,7 +591,14 @@ class WhatsAppService {
       if (provider === "META" && message.interactive) {
         const replied = message.replyToProviderMessageId ? await tx.whatsAppMessage.findFirst({ where: { provider, providerMessageId: message.replyToProviderMessageId }, select: { templateName: true } }) : null;
         if (isDistributorInterest(message.interactive, replied?.templateName)) followupRunId = await recordDistributorInterest(tx, { leadId, messageId: row.id, text: message.interactive.text });
+        else {
+          // A button of the digital growth offer ("Register to Confirm" / "Book a Free Demo"): at most one flow matches, so one tap queues one confirmation.
+          const flow = matchQuickReplyFlow(message.interactive, replied?.templateName);
+          if (flow) followupRunId = await recordQuickReplySelection(tx, { leadId, messageId: row.id, flow, text: message.interactive.text });
+        }
       }
+      // The customer's name-and-number reply to the free demo confirmation is saved against the lead.
+      if (provider === "META" && message.messageType === "TEXT" && message.text) await captureDemoDetails(tx, { leadId, messageId: row.id, text: message.text, at: message.timestamp });
       return { leadId, conversation, followupRunId };
     });
 
