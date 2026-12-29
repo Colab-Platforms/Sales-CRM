@@ -1,10 +1,13 @@
 import { jobInterval } from "@/lib/jobInterval.js";
+import { isAiAdoption } from "@modules/workspace/workspace.context.js";
+import { forEachWorkspace } from "@modules/workspace/workspace.jobs.js";
 import { prisma } from "@/lib/prisma.js";
 import type { DbClient } from "@/lib/leadScope.js";
 import { ApiError } from "@/utils/apiError.js";
 import { logger } from "@/utils/logger.js";
 import { userFacingReason } from "../../utils/publicErrors.js";
 import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
+import { OPTED_OUT_REASON, optedOutLeadIds } from "./whatsapp.opt-out.js";
 import { isMarketingCategory, isMarketingLimitCode, marketingBlockedLeadIds, marketingLimitReason } from "./whatsapp.marketing-limit.js";
 
 // The sender for All Leads bulk jobs. Guarantees:
@@ -14,6 +17,7 @@ import { isMarketingCategory, isMarketingLimitCode, marketingBlockedLeadIds, mar
 //  - THROTTLE-AWARE: only a definite "rate limited" refusal is retried, after an exponential pause for the whole job. Any other failure is final for that recipient (a timeout / 5xx may have been
 //    accepted by Meta, so it is not repeated: a duplicate message to a customer is worse than one reported failure).
 //  - ISOLATED: one recipient's failure never stops the rest.
+//  - ONE SENDER FOR BOTH SIDES: AI Adoption sends from the same number, so the scheduler gives the two sides turns (at most SLICE_BUDGET_MS each) instead of running them side by side.
 
 export const SEND_INTERVAL_MS = 100;
 export const SLICE_BUDGET_MS = 20_000;
@@ -32,13 +36,18 @@ export interface WorkerDeps {
   now?: () => Date;
   intervalMs?: number;
   budgetMs?: number;
+  /** Asked before every message: true ends the tick after the current one (shutdown). What is left stays PENDING. */
+  stopping?: () => boolean;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** The first time a bulk template reaches a lead, its (single, existing) conversation is flagged as a distributor conversation. Later sends reuse the same row. */
+/** The first time a bulk template reaches a lead, its (single, existing) conversation is flagged as a distributor conversation. Later sends reuse the same row.
+ *  AI Adoption has no Lead Distributors list: its bulk-sent chats stay in the normal Inbox, so there the conversation is created without the flag. */
 export async function markDistributorConversation(db: DbClient, leadId: string, at: Date): Promise<void> {
-  await db.whatsAppConversation.createMany({ data: [{ leadId, provider: "META", distributorSince: at }], skipDuplicates: true });
+  const distributorSince = isAiAdoption() ? null : at;
+  await db.whatsAppConversation.createMany({ data: [{ leadId, provider: "META", distributorSince }], skipDuplicates: true });
+  if (!distributorSince) return;
   await db.whatsAppConversation.updateMany({ where: { leadId, distributorSince: null }, data: { distributorSince: at } });
 }
 
@@ -65,6 +74,11 @@ async function settle(db: DbClient, id: string, data: { status: "SENT" | "SKIPPE
 
 async function sendOne(db: DbClient, messaging: WhatsAppMessagingService, job: { id: string; templateId: string; createdById: string; manualValues: Record<string, string>; marketing: boolean }, rec: Claimed, now: Date): Promise<Outcome> {
   try {
+    // Asked again right before sending: the customer may have replied STOP since the job was created.
+    if ((await optedOutLeadIds(db, [rec.leadId])).size > 0) {
+      await settle(db, rec.id, { status: "SKIPPED", reason: OPTED_OUT_REASON });
+      return "SKIPPED";
+    }
     // Meta refused a marketing message to this person (131049) within the last 24 h: do not ask again, just report it. The rest of the job carries on.
     if (job.marketing && (await marketingBlockedLeadIds(db, [rec.leadId], now)).has(rec.leadId)) {
       await settle(db, rec.id, { status: "SKIPPED", reason: marketingLimitReason("Meta recently refused a marketing message to this number; it is held back and was not sent again") });
@@ -145,8 +159,10 @@ export async function tickLeadBulk(db: DbClient = prisma, deps: WorkerDeps = {})
   const jobs = await db.whatsAppCampaign.findMany({ where: { kind: "LEAD_BULK", status: "RUNNING" }, orderBy: { createdAt: "asc" }, select: { id: true, templateId: true, createdById: true, config: true, pausedUntil: true, backoffStep: true, template: { select: { status: true, name: true, category: true } } } });
   const started = now().getTime();
 
+  const mustEnd = () => now().getTime() - started >= budget || deps.stopping?.() === true;
+
   for (const job of jobs) {
-    if (now().getTime() - started >= budget) {
+    if (mustEnd()) {
       result.more = true;
       break;
     }
@@ -169,7 +185,7 @@ export async function tickLeadBulk(db: DbClient = prisma, deps: WorkerDeps = {})
     let handled = 0;
 
     for (;;) {
-      if (now().getTime() - started >= budget) {
+      if (mustEnd()) {
         result.more = true;
         break;
       }
@@ -233,6 +249,8 @@ async function isPaused(db: DbClient, id: string, at: Date): Promise<boolean> {
 export interface LeadBulkSchedulerHandle {
   tick: () => Promise<void>;
   stop: () => void;
+  /** Stops, and waits for the message that is being sent: ended half-way, it could be sent a second time after the restart. */
+  drain: () => Promise<void>;
 }
 
 let activeKick: (() => void) | null = null;
@@ -245,6 +263,7 @@ const SWEEP_MS = 60_000;
 
 export function startLeadBulkScheduler(): LeadBulkSchedulerHandle {
   let running = false;
+  let kicked = false; // a job was created while a sweep was running: its side may already have had its turn
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
 
@@ -255,32 +274,34 @@ export function startLeadBulkScheduler(): LeadBulkSchedulerHandle {
     timer.unref();
   };
 
-  const tick = async (): Promise<void> => {
-    if (running || stopped) return;
+  let work: Promise<void> = Promise.resolve();
+  const tick = (): Promise<void> => (running || stopped ? Promise.resolve() : (work = run()));
+  const run = async (): Promise<void> => {
     running = true;
-    try {
-      const r = await tickLeadBulk();
+    kicked = false;
+    const sides = Object.values(await forEachWorkspace("WhatsApp bulk sweep", async () => {
+      const r = await tickLeadBulk(prisma, { stopping: () => stopped });
       if (r.sent || r.skipped || r.failed || r.throttled || r.completed || r.recovered) logger.info(`WhatsApp bulk sweep: sent ${r.sent}, skipped ${r.skipped}, failed ${r.failed}, throttled ${r.throttled}, completed ${r.completed}, recovered ${r.recovered}`);
-      if (r.more) schedule(200);
-      else if (r.resumeAt) schedule(Math.max(1000, r.resumeAt.getTime() - Date.now() + 250));
-    } catch (error) {
-      logger.error("WhatsApp bulk sweep failed", error);
-    } finally {
-      running = false;
-    }
+      return r;
+    }));
+    running = false;
+    const resumeTimes = sides.flatMap((r) => (r.resumeAt ? [r.resumeAt.getTime()] : []));
+    if (kicked || sides.some((r) => r.more)) schedule(200);
+    else if (resumeTimes.length > 0) schedule(Math.max(1000, Math.min(...resumeTimes) - Date.now() + 250));
   };
 
   const sweep = jobInterval(() => void tick(), SWEEP_MS); // resumes interrupted jobs after a restart; goes quiet at night like the other sweeps
   sweep.unref();
-  activeKick = () => schedule(0);
-  schedule(5000); // pick up jobs a restart interrupted
-  return {
-    tick,
-    stop: () => {
-      stopped = true;
-      activeKick = null;
-      clearInterval(sweep);
-      if (timer) clearTimeout(timer);
-    },
+  activeKick = () => {
+    kicked = true;
+    schedule(0);
   };
+  schedule(5000); // pick up jobs a restart interrupted
+  const stop = () => {
+    stopped = true;
+    activeKick = null;
+    clearInterval(sweep);
+    if (timer) clearTimeout(timer);
+  };
+  return { tick, stop, drain: () => (stop(), work) };
 }

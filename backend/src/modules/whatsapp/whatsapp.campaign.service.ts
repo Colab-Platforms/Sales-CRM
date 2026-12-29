@@ -21,6 +21,8 @@ import type {
   ListCampaignsQuery,
   UpdateCampaignInput,
 } from "./whatsapp.campaign.types.js";
+import { optedOutLeadIds } from "./whatsapp.opt-out.js";
+import { normalizeMobile } from "@/lib/leadIdentity.js";
 
 // E7.7 Campaign & Bulk Messaging.
 //
@@ -70,7 +72,7 @@ class WhatsAppCampaignService {
   }
 
   /** Every matching customer within the caller's RBAC scope, split by whether they have a mobile number on file. */
-  async resolveAudience(user: AuthUser, filters: AudienceFilters): Promise<{ matched: CustomerListItem[]; excludedNoMobile: number; excludedOptedOut: number }> {
+  async resolveAudience(user: AuthUser, filters: AudienceFilters): Promise<{ matched: CustomerListItem[]; excludedNoMobile: number; excludedOptedOut: number; excludedDuplicatePhone: number }> {
     const all = await this.customers.resolveMatchingCustomers(user, filters);
     const withMobile = all.filter((c) => c.mobile !== null && c.mobile.trim() !== "");
 
@@ -78,24 +80,24 @@ class WhatsAppCampaignService {
     // regardless of any other filter - this is a compliance requirement, not a segmentation choice, so it is
     // enforced here rather than left to whoever builds a filter. UNKNOWN/OPTED_IN/no-row-at-all all still match -
     // only an explicit opt-out excludes.
-    const optedOut = withMobile.length
-      ? new Set(
-          (
-            await this.db.communicationPreference.findMany({
-              where: { leadId: { in: withMobile.map((c) => c.leadId) }, channel: "WHATSAPP", status: "OPTED_OUT" },
-              select: { leadId: true },
-            })
-          ).map((p) => p.leadId),
-        )
-      : new Set<string>();
-    const matched = withMobile.filter((c) => !optedOut.has(c.leadId));
+    const optedOut = await optedOutLeadIds(this.db, withMobile.map((c) => c.leadId));
+    const reachable = withMobile.filter((c) => !optedOut.has(c.leadId));
 
-    return { matched, excludedNoMobile: all.length - withMobile.length, excludedOptedOut: optedOut.size };
+    // One phone = one message, however many leads have it (an import keeps repeated numbers): the first one in the audience.
+    const phones = new Set<string>();
+    const matched = reachable.filter((c) => {
+      const phone = normalizeMobile(c.mobile!) ?? c.mobile!.trim();
+      if (phones.has(phone)) return false;
+      phones.add(phone);
+      return true;
+    });
+
+    return { matched, excludedNoMobile: all.length - withMobile.length, excludedOptedOut: optedOut.size, excludedDuplicatePhone: reachable.length - matched.length };
   }
 
   async previewAudience(user: AuthUser, filters: AudienceFilters): Promise<AudiencePreview> {
-    const { matched, excludedNoMobile, excludedOptedOut } = await this.resolveAudience(user, filters);
-    return { count: matched.length, sample: matched.slice(0, PREVIEW_SAMPLE_SIZE), excludedNoMobile, excludedOptedOut };
+    const { matched, excludedNoMobile, excludedOptedOut, excludedDuplicatePhone } = await this.resolveAudience(user, filters);
+    return { count: matched.length, sample: matched.slice(0, PREVIEW_SAMPLE_SIZE), excludedNoMobile, excludedOptedOut, excludedDuplicatePhone };
   }
 
   async createCampaign(user: AuthUser, input: CreateCampaignInput): Promise<CampaignDetail> {

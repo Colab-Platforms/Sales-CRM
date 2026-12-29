@@ -5,6 +5,7 @@ import { StatusBreakdown } from "./status-breakdown";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { AdminDashboard } from "@/lib/api-client/types/dashboard.types";
+import { useIsAiAdoption } from "@/lib/workspace";
 
 const ROLE_LABELS: Record<string, string> = {
   ADMIN: "Admins",
@@ -13,6 +14,7 @@ const ROLE_LABELS: Record<string, string> = {
 };
 
 export function AdminDashboardView({ data }: { data: AdminDashboard }) {
+  const isAi = useIsAiAdoption();
   const conversionRate =
     data.totalLeads === 0
       ? 0
@@ -45,24 +47,26 @@ export function AdminDashboardView({ data }: { data: AdminDashboard }) {
       </div>
 
       {/* This view only renders for admins (dashboard role ADMIN); the page and its APIs check the role again. */}
-      <Link
-        href="/admin/sales-incentives"
-        className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        aria-label="Open Sales Incentives"
-      >
-        <Card className="transition-all group-hover:-translate-y-0.5 group-hover:shadow-md">
-          <CardContent className="flex items-center gap-4">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-              <Wallet className="size-5" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">Sales Incentives</p>
-              <p className="text-sm text-muted-foreground">View and manage salesperson revenue incentives, eligibility, approvals and payments.</p>
-            </div>
-            <ArrowRight className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-foreground" aria-hidden="true" />
-          </CardContent>
-        </Card>
-      </Link>
+      {isAi ? null : (
+        <Link
+          href="/admin/sales-incentives"
+          className="group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          aria-label="Open Sales Incentives"
+        >
+          <Card className="transition-all group-hover:-translate-y-0.5 group-hover:shadow-md">
+            <CardContent className="flex items-center gap-4">
+              <div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                <Wallet className="size-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="font-medium">Sales Incentives</p>
+                <p className="text-sm text-muted-foreground">View and manage salesperson revenue incentives, eligibility, approvals and payments.</p>
+              </div>
+              <ArrowRight className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-1 group-hover:text-foreground" aria-hidden="true" />
+            </CardContent>
+          </Card>
+        </Link>
+      )}
 
       <Card>
         <CardHeader>

@@ -11,6 +11,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "db:deploy:ai": "prisma migrate deploy --config prisma.ai-adoption.config.ts",
+    "ai-adoption:setup": "tsx src/scripts/ai-adoption-setup.ts",
     "test": "tsx --test src/**/*.test.ts",
     "test:db": "tsx --test src/**/*.db-test.ts",
     "db:seed:dev-orders": "tsx prisma/seed-dev-orders.ts",
@@ -35,7 +37,8 @@
     "shopify:repair-addresses": "tsx src/scripts/repair-shopify-addresses.ts",
     "shopify:audit": "tsx src/scripts/shopify-order-audit.ts",
     "shopify:amount-dryrun": "tsx src/scripts/shopify-amount-dryrun.ts",
-    "shopify:repair-customers": "tsx src/scripts/shopify-repair-customers.ts"
+    "shopify:repair-customers": "tsx src/scripts/shopify-repair-customers.ts",
+    "test:workspace": "tsx --test \"src/**/*.workspace-test.ts\""
   },
   "keywords": [],
   "author": "",
@@ -52,6 +55,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.2.0",
     "@types/node": "^26.6.1",
+    "@types/pg": "^8.23.1",
     "@types/pngjs": "^6.0.5",
     "@types/qrcode": "^1.5.6",
     "prisma": "^7.10.0",
@@ -75,13 +79,14 @@
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
     "jsqr": "^1.4.0",
-    "multer": "^2.4.0",
     "jszip": "^3.10.2",
+    "multer": "^2.4.0",
+    "pg": "^8.23.1",
     "pg-boss": "^12.35.0",
     "pngjs": "^7.0.0",
     "qrcode": "^1.5.4",
-    "tsc-alias": "^1.9.5",
     "saxes": "^5.0.1",
+    "tsc-alias": "^1.9.5",
     "xss": "^1.0.15",
     "zod": "^4.6.5"
   }

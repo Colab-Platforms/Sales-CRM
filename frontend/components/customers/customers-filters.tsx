@@ -10,6 +10,7 @@ import { NBA_ACTION_LABELS, NBA_ACTION_ORDER, NBA_PRIORITY_LABELS, NBA_PRIORITY_
 import { NO_PAYMENT_LABEL, PAYMENT_STATUS_LABELS, PAYMENT_STATUS_ORDER, SHIPMENT_STATUS_LABELS } from "@/lib/order-status";
 import type { PaymentStatusFilter, ShipmentStatus } from "@/lib/api-client/types/orders.types";
 import type { CustomerSegment, NbaAction, NbaPriority } from "@/lib/api-client/types/customers.types";
+import { useIsAiAdoption } from "@/lib/workspace";
 
 // Dates are plain YYYY-MM-DD strings, as produced by <input type="date">.
 export interface CustomersFilters {
@@ -106,6 +107,7 @@ export function CustomersFiltersBar({
   showOwner,
   dateRangeInvalid,
 }: CustomersFiltersBarProps) {
+  const isAi = useIsAiAdoption(); // every other filter is about orders, which that side does not have
   return (
     <div className="space-y-3">
       <div className="relative">
@@ -122,69 +124,73 @@ export function CustomersFiltersBar({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-        <FilterSelect
-          label="Filter by segment"
-          allLabel="All segments"
-          value={filters.segment}
-          options={SEGMENT_OPTIONS}
-          onChange={(value) => onFilterChange({ segment: value as CustomerSegment | undefined })}
-        />
-        {showOwner ? (
-          <FilterSelect
-            label="Filter by owner"
-            allLabel="All owners"
-            value={filters.ownerId}
-            options={owners.map((o) => ({ value: o.id, label: o.name }))}
-            onChange={(value) => onFilterChange({ ownerId: value })}
-          />
-        ) : null}
-        <FilterSelect
-          label="Filter by order history"
-          allLabel="All customers"
-          value={filters.hasOrders}
-          options={HAS_ORDERS_OPTIONS}
-          onChange={(value) => onFilterChange({ hasOrders: value as "true" | "false" | undefined })}
-        />
-        <FilterSelect
-          label="Filter by current payment status"
-          allLabel="All payment states"
-          value={filters.paymentStatus}
-          options={PAYMENT_OPTIONS}
-          onChange={(value) => onFilterChange({ paymentStatus: value as PaymentStatusFilter | undefined })}
-        />
-        <FilterSelect
-          label="Filter by current shipment status"
-          allLabel="All shipment states"
-          value={filters.shipmentStatus}
-          options={SHIPMENT_OPTIONS}
-          onChange={(value) => onFilterChange({ shipmentStatus: value as ShipmentStatus | undefined })}
-        />
-        <FilterSelect
-          label="Filter by next best action"
-          allLabel="All next actions"
-          value={filters.nbaAction}
-          options={NBA_ACTION_OPTIONS}
-          onChange={(value) => onFilterChange({ nbaAction: value as NbaAction | undefined })}
-        />
-        <FilterSelect
-          label="Filter by AI Agent"
-          allLabel="All (incl. AI Agent)"
-          value={filters.aiAgentIntent ?? filters.aiAgent}
-          options={AI_AGENT_OPTIONS}
-          onChange={(value) =>
-            onFilterChange({
-              aiAgent: value === "ONLY" || value === "EXCLUDE" ? value : undefined,
-              aiAgentIntent: value === "INTERESTED" || value === "ALREADY_ORDERED" ? value : undefined,
-            })
-          }
-        />
-        <FilterSelect
-          label="Filter by action priority"
-          allLabel="All priorities"
-          value={filters.nbaPriority}
-          options={NBA_PRIORITY_OPTIONS}
-          onChange={(value) => onFilterChange({ nbaPriority: value as NbaPriority | undefined })}
-        />
+        {isAi ? null : (
+          <>
+            <FilterSelect
+              label="Filter by segment"
+              allLabel="All segments"
+              value={filters.segment}
+              options={SEGMENT_OPTIONS}
+              onChange={(value) => onFilterChange({ segment: value as CustomerSegment | undefined })}
+            />
+            {showOwner ? (
+              <FilterSelect
+                label="Filter by owner"
+                allLabel="All owners"
+                value={filters.ownerId}
+                options={owners.map((o) => ({ value: o.id, label: o.name }))}
+                onChange={(value) => onFilterChange({ ownerId: value })}
+              />
+            ) : null}
+            <FilterSelect
+              label="Filter by order history"
+              allLabel="All customers"
+              value={filters.hasOrders}
+              options={HAS_ORDERS_OPTIONS}
+              onChange={(value) => onFilterChange({ hasOrders: value as "true" | "false" | undefined })}
+            />
+            <FilterSelect
+              label="Filter by current payment status"
+              allLabel="All payment states"
+              value={filters.paymentStatus}
+              options={PAYMENT_OPTIONS}
+              onChange={(value) => onFilterChange({ paymentStatus: value as PaymentStatusFilter | undefined })}
+            />
+            <FilterSelect
+              label="Filter by current shipment status"
+              allLabel="All shipment states"
+              value={filters.shipmentStatus}
+              options={SHIPMENT_OPTIONS}
+              onChange={(value) => onFilterChange({ shipmentStatus: value as ShipmentStatus | undefined })}
+            />
+            <FilterSelect
+              label="Filter by next best action"
+              allLabel="All next actions"
+              value={filters.nbaAction}
+              options={NBA_ACTION_OPTIONS}
+              onChange={(value) => onFilterChange({ nbaAction: value as NbaAction | undefined })}
+            />
+            <FilterSelect
+              label="Filter by AI Agent"
+              allLabel="All (incl. AI Agent)"
+              value={filters.aiAgentIntent ?? filters.aiAgent}
+              options={AI_AGENT_OPTIONS}
+              onChange={(value) =>
+                onFilterChange({
+                  aiAgent: value === "ONLY" || value === "EXCLUDE" ? value : undefined,
+                  aiAgentIntent: value === "INTERESTED" || value === "ALREADY_ORDERED" ? value : undefined,
+                })
+              }
+            />
+            <FilterSelect
+              label="Filter by action priority"
+              allLabel="All priorities"
+              value={filters.nbaPriority}
+              options={NBA_PRIORITY_OPTIONS}
+              onChange={(value) => onFilterChange({ nbaPriority: value as NbaPriority | undefined })}
+            />
+          </>
+        )}
         <div className="space-y-1">
           <Label htmlFor="customers-date-from" className="text-xs text-muted-foreground">
             From

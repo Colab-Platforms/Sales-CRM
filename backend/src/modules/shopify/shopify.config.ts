@@ -2,6 +2,7 @@
 // Nothing here is ever sent to the frontend.
 
 import { DEFAULT_START_DATE, isRealDay } from "./shopify.window.js";
+import { assertMainWorkspace } from "../workspace/workspace.context.js";
 
 export interface ShopifyConfig {
   /** e.g. "your-store.myshopify.com" */
@@ -47,6 +48,7 @@ function readStartDate(env: Env, problems: string[]): string {
 // Problems are reported by variable NAME and rule only. A rejected value is never echoed,
 // so a mistyped secret can't end up in a terminal or log.
 export function loadShopifyConfig(env: Env = process.env): ShopifyConfig {
+  assertMainWorkspace("Shopify", ShopifyConfigError);
   const problems: string[] = [];
 
   const storeDomain = (env.SHOPIFY_STORE_DOMAIN ?? "").trim().toLowerCase();

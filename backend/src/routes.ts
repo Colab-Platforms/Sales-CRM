@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { moduleAccessGuard } from "@/lib/userModuleAccess.js";
+import { workspaceAccessGuard } from "@modules/workspace/workspace.access.js";
 import authRoutes from "@modules/auth/auth.routes.js";
 import dashboardRoutes from "@modules/dashboard/dashboard.routes.js";
 import adminRoutes from "@modules/admin/admin.routes.js";
@@ -61,6 +62,8 @@ router.use("/demo", demoRoutes);
 router.use("/auth", authRoutes);
 // Per-user module restrictions (see userModuleAccess.ts): refuses a restricted user's calls to the modules they may not use. Runs before every module router below.
 router.use(moduleAccessGuard);
+// An AI Adoption login may use only the modules on its allow-list (see workspace.access.ts). Main CRM requests pass straight through.
+router.use(workspaceAccessGuard);
 router.use("/dashboard", dashboardRoutes);
 router.use("/admin", adminRoutes);
 router.use("/manager", managerRoutes);

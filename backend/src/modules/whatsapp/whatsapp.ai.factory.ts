@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma.js";
 import type { DbClient } from "@/lib/leadScope.js";
+import { mainDatabase } from "@modules/workspace/workspace.clients.js";
 import { decryptJson } from "@/utils/crypto.js";
 import { logger } from "@/utils/logger.js";
 import { DEFAULT_GEMINI_MODEL, GeminiAIProvider } from "./whatsapp.ai.gemini.provider.js";
@@ -48,7 +49,7 @@ export function getAIProvider(env: Env = process.env): AIProvider | null {
 export async function resolveAIProvider(db: DbClient = prisma, env: Env = process.env): Promise<AIProvider | null> {
   let ai: StoredWhatsAppCredentials["ai"];
   try {
-    const row = await db.whatsAppConfig.findFirst({ where: { isActive: true }, orderBy: { createdAt: "desc" }, select: { credentials: true } });
+    const row = await mainDatabase(db).whatsAppConfig.findFirst({ where: { isActive: true }, orderBy: { createdAt: "desc" }, select: { credentials: true } });
     if (row) ai = decryptJson<StoredWhatsAppCredentials>(row.credentials as string).ai;
   } catch (error) {
     // Stored blob cannot be decrypted / DB hiccup: fall back to the environment rather than break replies.

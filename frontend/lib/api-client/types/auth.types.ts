@@ -12,6 +12,8 @@ export interface CurrentUser {
   blockedModules?: string[];
   /** Extra Admin Panel sections an Admin granted to this telecaller (Team Lead access); empty / absent for everyone else. The server enforces them on every request. */
   sectionAccess?: string[];
+  /** "ai_adoption" for a user of the AI Adoption side (lib/workspace.ts); absent for everyone in the main CRM. */
+  workspace?: "ai_adoption";
 }
 
 export interface LoginPayload {

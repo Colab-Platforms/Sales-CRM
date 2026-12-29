@@ -26,6 +26,7 @@ import {
   formatWhen,
   leadDisplayName,
 } from "./follow-up-utils";
+import { useIsAiAdoption } from "@/lib/workspace";
 
 const ALERTED_KEY = "follow-ups:alerted";
 const DISMISSED_KEY = "follow-ups:dismissed";
@@ -58,7 +59,8 @@ function FollowUpDueDialog({
   const initiateCall = useInitiateCallMutation(task.lead.id);
   const completeTask = useCompleteTaskMutation();
   const snoozeTask = useSnoozeTaskMutation();
-  const { data: virtualNumbers = [] } = useQuery(virtualNumbersQueryOptions());
+  const isAi = useIsAiAdoption(); // no calling on that side
+  const { data: virtualNumbers = [] } = useQuery({ ...virtualNumbersQueryOptions(), enabled: !isAi });
   const [virtualNumberId, setVirtualNumberId] = useState("");
   const selectedLine = virtualNumberId || virtualNumbers[0]?.id || "";
   const busy = initiateCall.isPending || completeTask.isPending || snoozeTask.isPending;
@@ -146,7 +148,7 @@ function FollowUpDueDialog({
             </div>
           ) : null}
 
-          {task.lead.mobile ? (
+          {task.lead.mobile && !isAi ? (
             <div className="flex gap-2">
               {virtualNumbers.length > 1 ? (
                 <NativeSelect

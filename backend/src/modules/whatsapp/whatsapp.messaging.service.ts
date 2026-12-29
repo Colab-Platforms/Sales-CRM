@@ -22,6 +22,7 @@ import { resolveTemplateVariables, withoutRepeatedCurrencySign, type TemplateVar
 import type { WhatsAppMessageSummary } from "./whatsapp.types.js";
 import { DISTRIBUTOR_FOLLOWUP_TEMPLATE_NAME, DISTRIBUTOR_INTERESTED_LABEL, DISTRIBUTOR_INTERESTED_PAYLOAD } from "./whatsapp.distributor-constants.js";
 import { offerButtonPayload } from "./whatsapp.quickreply-flows.js";
+import { isAiAdoption } from "../workspace/workspace.context.js";
 
 const MESSAGE_SELECT = {
   id: true,
@@ -189,14 +190,15 @@ class WhatsAppMessagingService {
   /** Which provider a template send goes through.
    *  - System senders (lifecycle automation, campaigns): the legacy env-configured provider, exactly as before -
    *    untouched by the Meta-only policy below, since campaigns/lifecycle automation are out of scope for it.
+   *    On the AI Adoption side they go through Meta like everything else: it has no other provider.
    *  - A signed-in user (Inbox, Send WhatsApp, Customer 360, bulk send): Meta Cloud API is the ONLY provider.
    *    AiSensy/Gupshup are disabled for every user-initiated send, regardless of which provider a lead's past
    *    conversation history happens to be on - `findConversationProvider` remains an honest historical record
    *    (used elsewhere, e.g. the Inbox's read-only "last seen on" display) but is deliberately not consulted
    *    here for routing a new send. */
   private async resolveSendProvider(actor: SendActor, _leadId: string): Promise<{ provider: WhatsAppProvider; fromConversation: boolean }> {
-    const legacy = this.getProvider();
-    if (actor.kind === "system") {
+    if (actor.kind === "system" && !isAiAdoption()) {
+      const legacy = this.getProvider();
       if (!legacy) throw new ApiError("WhatsApp is not configured", STATUS_CODES.SERVICE_UNAVAILABLE);
       return { provider: legacy, fromConversation: false };
     }

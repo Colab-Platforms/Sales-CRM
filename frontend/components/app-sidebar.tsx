@@ -59,6 +59,7 @@ import { cn } from "@/lib/utils";
 import type { CurrentUser } from "@/lib/api-client/types/auth.types";
 import { filterNavSections } from "@/lib/module-access";
 import { teamLeadNavItems } from "@/lib/section-access";
+import { isAiAdoptionUser, navForWorkspace } from "@/lib/workspace";
 
 interface NavItem {
   title: string;
@@ -562,7 +563,7 @@ export function AppSidebar({ user }: { user: CurrentUser }) {
   const teamLead = teamLeadNavItems(user, NAV_BY_ROLE.ADMIN);
   const allowed = teamLead.length > 0 ? [...base.slice(0, 1), { label: "Team Lead Access", items: teamLead }, ...base.slice(1)] : base;
   // A demo session shows the REAL menu of its role; screens without demo data open the consistent "not available in the demo" screen.
-  const sections = allowed;
+  const sections = navForWorkspace(user, allowed);
   const homeHref = HOME_BY_ROLE[user.role] ?? "/dashboard";
 
   return (
@@ -582,7 +583,7 @@ export function AppSidebar({ user }: { user: CurrentUser }) {
                   Avance Sales CRM
                 </span>
                 <span className="truncate text-[0.7rem] text-muted-foreground">
-                  Lead workspace
+                  {isAiAdoptionUser(user) ? "AI Adoption" : "Lead workspace"}
                 </span>
               </div>
             </SidebarMenuButton>

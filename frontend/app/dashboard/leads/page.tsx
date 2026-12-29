@@ -31,6 +31,7 @@ import { isDemoUser } from "@/lib/demo";
 import { BulkWhatsAppDialog } from "@/components/leads/bulk-whatsapp-dialog";
 import { bulkMessageFilterOf, PAGE_SIZES } from "@/lib/lead-filter";
 import { toast } from "sonner";
+import { isAiAdoptionUser } from "@/lib/workspace";
 
 const DEFAULT_PAGE_SIZE = 20;
 
@@ -127,7 +128,7 @@ function LeadsPageContent() {
         }
         actions={
           <>
-            {isAdmin && !isDemoUser(user) ? <LplSync /> : null}
+            {isAdmin && !isDemoUser(user) && !isAiAdoptionUser(user) ? <LplSync /> : null}
             {isAdmin || isManager ? (
               <Button variant="outline" onClick={() => setImportOpen(true)}>
                 <Upload />

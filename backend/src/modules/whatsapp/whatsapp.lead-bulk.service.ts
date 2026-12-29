@@ -9,6 +9,7 @@ import { fullName } from "../orders/orders.filters.js";
 import LeadService from "../lead/lead.service.js";
 import { leadListScope } from "../lead/lead.listing.js";
 import WhatsAppMessagingService, { TEMPLATE_STATUS_MESSAGES } from "./whatsapp.messaging.service.js";
+import { OPTED_OUT_REASON, optedOutLeadIds } from "./whatsapp.opt-out.js";
 import { ORDER_ONLY_VARIABLES, classifyVariable, resolveTemplateVariables } from "./whatsapp.variable-resolver.js";
 import { renderTemplateBody } from "./whatsapp.template.variables.js";
 import { MAX_JOB_RECIPIENTS } from "./whatsapp.lead-bulk.types.js";
@@ -93,12 +94,11 @@ export class WhatsAppLeadBulkService {
     const seenPhone = new Map<string, string>();
 
     for (const part of chunks(ids)) {
-      const [leads, optedOut, recent] = await Promise.all([
+      const [leads, opted, recent] = await Promise.all([
         this.db.lead.findMany({ where: { id: { in: part } }, select: { id: true, firstName: true, lastName: true, mobile: true, normalizedMobile: true, email: true, workingStatus: true }, orderBy: { id: "asc" } }),
-        this.db.communicationPreference.findMany({ where: { leadId: { in: part }, channel: "WHATSAPP", status: "OPTED_OUT" }, select: { leadId: true } }),
+        optedOutLeadIds(this.db, part),
         this.db.whatsAppMessage.findMany({ where: { leadId: { in: part }, templateId: template.id, direction: "OUTBOUND", status: { not: "FAILED" }, createdAt: { gte: recentSince } }, select: { leadId: true }, distinct: ["leadId"] }),
       ]);
-      const opted = new Set(optedOut.map((o) => o.leadId));
       // Meta refused a marketing message to these numbers in the last 24 h (error 131049): they are not asked again, and nothing resends them by itself later - a later send is a new one that is checked again here.
       const limited = isMarketingCategory(template.category) ? await marketingBlockedLeadIds(this.db, part, this.now()) : new Set<string>();
       const recentIds = new Set(recent.map((r) => r.leadId));
@@ -111,7 +111,7 @@ export class WhatsAppLeadBulkService {
 
         if (lead.workingStatus === "DEACTIVATED") skip("CUSTOMER_DEACTIVATED", "This lead's profile has been deactivated");
         else if (!lead.normalizedMobile) skip("INVALID_PHONE", "No valid WhatsApp/mobile number on file");
-        else if (opted.has(lead.id)) skip("OPTED_OUT", "Opted out of WhatsApp messages");
+        else if (opted.has(lead.id)) skip("OPTED_OUT", OPTED_OUT_REASON);
         else if (recentIds.has(lead.id)) skip("RECENTLY_SENT", "This template was already sent to this lead in the last 24 hours");
         else if (limited.has(lead.id)) skip("MARKETING_LIMITED", marketingLimitReason("Meta recently refused a marketing message to this number; it can be tried again after 24 hours"));
         else {

@@ -2,22 +2,28 @@
 
 import { useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/stores/auth-store";
 import { useLoginMutation } from "@/lib/api-client/mutations/auth.mutations";
 import { getErrorMessage } from "@/lib/api-client/client";
 import { authApi } from "@/lib/api-client/endpoints/auth.api";
 import { attendanceApi } from "@/lib/api-client/endpoints/attendance.api";
-import type { LoginPayload } from "@/lib/api-client/types/auth.types";
+import type { LoginPayload, LoginResult } from "@/lib/api-client/types/auth.types";
 import { hasShift } from "@/lib/attendance";
 import { clearDemoToken } from "@/lib/demo";
+import { isAiAdoptionUser } from "@/lib/workspace";
+
+/** Begins a session with nothing left over from the previous one: cached data is keyed by endpoint, not by user, so without the clear the last user's (or the other side's) data would show. */
+export function startSession(queryClient: QueryClient, result: LoginResult) {
+  queryClient.clear();
+  useAuthStore.getState().setSession(result.accessToken, result.user);
+}
 
 export function useAuth() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
   const token = useAuthStore((s) => s.token);
-  const setSession = useAuthStore((s) => s.setSession);
   const clearSession = useAuthStore((s) => s.logout);
 
   const loginMutation = useLoginMutation();
@@ -26,16 +32,12 @@ export function useAuth() {
     (payload: LoginPayload) => {
       loginMutation.mutate(payload, {
         onSuccess: (result) => {
-          // Drop any cached /me or /dashboard data from a previous session —
-          // those queries are keyed by endpoint, not by user, so without this
-          // a stale cache entry from the last logged-in user leaks into this one.
-          queryClient.clear();
-          setSession(result.accessToken, result.user);
+          startSession(queryClient, result);
           router.push("/dashboard");
         },
       });
     },
-    [loginMutation, setSession, router, queryClient],
+    [loginMutation, router, queryClient],
   );
 
   const logout = useCallback(async () => {
@@ -49,7 +51,8 @@ export function useAuth() {
     }
     // Close the user's shift while the token still works. Best effort: a failure must never
     // trap someone in a logged-in state (the server also closes abandoned shifts on its own).
-    if (hasShift(useAuthStore.getState().user?.role)) {
+    const leaving = useAuthStore.getState().user;
+    if (hasShift(leaving?.role) && !isAiAdoptionUser(leaving)) {
       await attendanceApi.end().catch(() => {});
     }
     // Revoke the refresh cookie server-side too, so a copy of it dies with this logout. Best effort, same reasoning as above.

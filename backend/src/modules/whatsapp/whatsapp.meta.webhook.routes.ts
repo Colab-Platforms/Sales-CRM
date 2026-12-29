@@ -5,11 +5,14 @@ import { ActivitySource, ActivityType } from "../../../generated/prisma/enums.js
 import WhatsAppService from "./whatsapp.service.js";
 import { resolveMetaWebhookChallenge } from "./whatsapp.hmac.js";
 import { getActiveVerifyToken, getMetaWhatsAppProvider } from "./whatsapp.meta.factory.js";
+import { applyConsentKeyword } from "./whatsapp.opt-out.js";
 import { forwardOne } from "./whatsapp.oms-forward.js";
 import { handleWhatsAppWebhook } from "./whatsapp.webhook.handler.js";
 import { processWhatsAppWebhookEvent } from "./whatsapp.webhook.processor.js";
 import { createWhatsAppWebhookStore } from "./whatsapp.webhook.store.js";
 import { startWebhookWorker } from "./whatsapp.webhook.worker.js";
+import { runInWorkspace } from "../workspace/workspace.context.js";
+import { workspaceForInbound, workspaceForStatus } from "../workspace/workspace.whatsapp-router.js";
 
 // Express wiring for the official Meta WhatsApp Cloud API webhook, mounted in server.ts at its own
 // path ("/api/webhooks/whatsapp-cloud") - deliberately NOT under "/api/webhooks/whatsapp/:provider"
@@ -31,8 +34,13 @@ async function process(eventId: string) {
       store,
       provider,
       persist: {
-        message: (m) => service.recordInboundMessage("META", m),
-        status: (s) => service.recordStatusUpdate("META", s),
+        // AI Adoption shares this number: each message and receipt is saved on the side it belongs to. The delivery itself is stored once, in the main CRM.
+        // A STOP counts on both sides, whichever one the message is saved on; if recording it fails, the delivery is retried (the saved message is not saved again).
+        message: async (m, attempt) => {
+          await runInWorkspace(await workspaceForInbound(m, attempt), () => service.recordInboundMessage("META", m));
+          await applyConsentKeyword(m.from, m.text ?? m.interactive?.text, m.timestamp, attempt);
+        },
+        status: async (s, attempt) => runInWorkspace(await workspaceForStatus(s, attempt), () => service.recordStatusUpdate("META", s)),
       },
     });
   } catch (error) {

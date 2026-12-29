@@ -26,6 +26,7 @@ import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
 import { WhatsAppFollowupService, captureDemoDetails, isDistributorInterest, recordDistributorInterest, recordQuickReplySelection } from "./whatsapp.followup.service.js";
 import { matchQuickReplyFlow } from "./whatsapp.quickreply-flows.js";
 import WhatsAppOrderConversationService from "./whatsapp.order-conversation.service.js";
+import { isAiAdoption, runInWorkspace } from "../workspace/workspace.context.js";
 import { buildConversationWhere, buildMessageWhere, mapMessageHistoryItem, scopedMessageWhere, whatsAppReadScope, canViewAllWhatsAppConversations } from "./whatsapp.history.filters.js";
 import type { ConversationListResult, ConversationSummary, ListConversationsQuery, ListMessagesQuery, UnmatchedConversation, WhatsAppMessageHistoryItem, WhatsAppMessageListResult } from "./whatsapp.history.types.js";
 import type { CustomerWhatsAppStatus, SendWhatsAppMessageInput, WhatsAppMessageSummary, WhatsAppStatusResult } from "./whatsapp.types.js";
@@ -346,17 +347,22 @@ class WhatsAppService {
     const where = buildConversationWhere(leadScope, query.search);
 
     const RECENT_WINDOW = 500;
-    const recent = await this.db.whatsAppMessage.findMany({
-      where,
+    const recentArgs = {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: RECENT_WINDOW,
       select: {
         id: true,
         leadId: true,
         createdAt: true,
         lead: { select: { id: true, leadNumber: true, firstName: true, lastName: true, mobile: true, normalizedMobile: true } },
       },
-    });
+    } satisfies Prisma.WhatsAppMessageFindManyArgs;
+    let recent = await this.db.whatsAppMessage.findMany({ where, take: RECENT_WINDOW, ...recentArgs });
+    // AI Adoption keeps its bulk-sent chats in this list, and one bulk send is larger than the window: without this, everyone who replied before or during the send would drop out of the Inbox.
+    const repliedAt = isAiAdoption() ? await this.lastReplies(where, RECENT_WINDOW) : new Map<string, number>();
+    if (repliedAt.size > 0 && recent.length === RECENT_WINDOW) {
+      const replied = await this.db.whatsAppMessage.findMany({ where: { AND: [where, { leadId: { in: [...repliedAt.keys()] } }] }, distinct: ["leadId"], ...recentArgs });
+      recent = [...recent, ...replied].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    }
 
     const byLead = new Map<string, (typeof recent)[number]>();
     for (const m of recent) {
@@ -426,7 +432,11 @@ class WhatsAppService {
       const flagged = new Set((await this.db.whatsAppConversation.findMany({ where: { leadId: { in: groupedLeadIds }, distributorSince: { not: null } }, select: { leadId: true } })).map((c) => c.leadId));
       if (flagged.size > 0) for (const [key, g] of groups) if (g.leadIds.some((id) => flagged.has(id))) groups.delete(key);
     }
-    const deduped = [...groups.values()].map((g) => g.rep).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    // Newest message first. AI Adoption (repliedAt is empty on the main side): chats where the customer has replied come first, the newest reply on top, so they are not buried under a bulk send.
+    const deduped = [...groups.values()]
+      .map(({ rep, leadIds }) => ({ rep, reply: Math.max(0, ...leadIds.map((id) => repliedAt.get(id) ?? 0)) }))
+      .sort((a, b) => b.reply - a.reply || b.rep.createdAt.getTime() - a.rep.createdAt.getTime())
+      .map(({ rep }) => rep);
     const memberLeadIds = new Map([...groups.values()].map((g) => [g.rep.leadId!, g.leadIds]));
 
     // Archived conversations are hidden from the normal inbox (default/archived=false) - or, with
@@ -490,6 +500,12 @@ class WhatsAppService {
     });
 
     return { items, pagination: { page: query.page, pageSize: query.pageSize, totalItems, totalPages: Math.ceil(totalItems / query.pageSize) }, ...(unmatched.length > 0 && query.page === 1 ? { unmatched } : {}) };
+  }
+
+  /** When each of the `take` customers who wrote most recently last wrote, by lead id. */
+  private async lastReplies(where: Prisma.WhatsAppMessageWhereInput, take: number): Promise<Map<string, number>> {
+    const replied = await this.db.whatsAppMessage.groupBy({ by: ["leadId"], where: { AND: [where, { direction: "INBOUND", leadId: { not: null } }] }, _max: { createdAt: true }, orderBy: { _max: { createdAt: "desc" } }, take });
+    return new Map(replied.map((r) => [r.leadId!, r._max.createdAt!.getTime()]));
   }
 
   /** The displayable fields of just these messages, so the list never reads the text of the whole window. */
@@ -588,7 +604,8 @@ class WhatsAppService {
 
       // The distributor tapped "Yes, I'm Interested": record it as CRM activity and queue the information follow-up, in this same transaction (so a repeated delivery, dropped above, can never queue a second).
       let followupRunId: string | null = null;
-      if (provider === "META" && message.interactive) {
+      // Main CRM only: AI Adoption sends no automatic replies (neither the distributor flow nor the digital growth offer).
+      if (provider === "META" && message.interactive && !isAiAdoption()) {
         const replied = message.replyToProviderMessageId ? await tx.whatsAppMessage.findFirst({ where: { provider, providerMessageId: message.replyToProviderMessageId }, select: { templateName: true } }) : null;
         if (isDistributorInterest(message.interactive, replied?.templateName)) followupRunId = await recordDistributorInterest(tx, { leadId, messageId: row.id, text: message.interactive.text });
         else {
@@ -633,7 +650,7 @@ class WhatsAppService {
   private releaseHeldReport(from: string, replyToProviderMessageId: string | null, inbound: { id: string; at: Date }): void {
     const masked = from.length > 4 ? `${"*".repeat(from.length - 4)}${from.slice(-4)}` : "****";
     const work: Promise<void> = new Promise<void>((resolve) => setImmediate(resolve))
-      .then(() => this.reportReply(from, replyToProviderMessageId, inbound))
+      .then(() => runInWorkspace("main", () => this.reportReply(from, replyToProviderMessageId, inbound))) // reports live in the main CRM, whichever side the reply was saved on
       .then((o) => {
         if (o.handled) logger.info(`Daily Team Report released on reply from ${masked}: run ${o.runId} for ${o.reportDate} to ${o.recipientsReleased ?? 1} recipient(s)`);
       })

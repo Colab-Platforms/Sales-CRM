@@ -7,6 +7,7 @@ import { normalizeMobile } from "@/lib/leadIdentity.js";
 import { fullName } from "../orders/orders.filters.js";
 import { canViewAllWhatsAppConversations } from "./whatsapp.history.filters.js";
 import WhatsAppMessagingService, { TEMPLATE_STATUS_MESSAGES } from "./whatsapp.messaging.service.js";
+import { optedOutLeadIds } from "./whatsapp.opt-out.js";
 import type { BulkClassifyInput, BulkClassifyResult, BulkRecipient, BulkRecipientStatus, BulkSendInput, BulkSendRecipientResult, BulkSendResult } from "./whatsapp.bulk-send.types.js";
 
 // Parts 3-5 (WhatsApp Inbox: selected-chat/bulk sending). This is deliberately NOT a second messaging
@@ -77,14 +78,7 @@ class WhatsAppBulkSendService {
     // A template that is not APPROVED can never send to anyone - one check, not one per recipient.
     const templateBlockedReason = template.status !== "APPROVED" ? (TEMPLATE_STATUS_MESSAGES[template.status] ?? "This template cannot be sent.") : null;
 
-    const optedOutIds = new Set(
-      (
-        await this.db.communicationPreference.findMany({
-          where: { leadId: { in: uniqueIds }, channel: "WHATSAPP", status: "OPTED_OUT" },
-          select: { leadId: true },
-        })
-      ).map((p) => p.leadId),
-    );
+    const optedOutIds = await optedOutLeadIds(this.db, uniqueIds);
 
     const recipients: BulkRecipient[] = [];
     for (const leadId of uniqueIds) {

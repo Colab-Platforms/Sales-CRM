@@ -1,9 +1,11 @@
 import { Request, Response, NextFunction } from "express";
-import { verifyToken } from "@/lib/jwt.js";
+import { verifyToken, type JwtPayload } from "@/lib/jwt.js";
 import { Role, UserStatus } from "../../generated/prisma/enums.js";
 import { ApiError } from "@/utils/apiError.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
 import { prisma } from "@/lib/prisma.js";
+import { runInWorkspace } from "@modules/workspace/workspace.context.js";
+import { assertSessionSideAvailable } from "@modules/workspace/workspace.users.js";
 import { apiPathOf, parseSectionHeader, SECTION_HEADER, sectionGrantingRequest } from "@/lib/sectionAccess.js";
 
 export interface AuthUser {
@@ -46,6 +48,17 @@ export async function requireAuth(req: AuthRequest, _res: Response, next: NextFu
 
   try {
     const payload = verifyToken(header.slice(7));
+    const workspace = payload.ws === "ai_adoption" ? "ai_adoption" : "main";
+    assertSessionSideAvailable(workspace);
+    // From here on - the lookups below and everything the route does - the request reads and writes its own side's tables.
+    await runInWorkspace(workspace, () => admit(req, payload, next));
+  } catch (error) {
+    next(error);
+  }
+}
+
+async function admit(req: AuthRequest, payload: JwtPayload, next: NextFunction): Promise<void> {
+  try {
     if ((await lookupStatus(payload.sub)) === UserStatus.DELETED) {
       next(new ApiError("This account has been deleted", STATUS_CODES.UNAUTHORIZED));
       return;

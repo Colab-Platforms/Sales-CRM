@@ -1,5 +1,6 @@
 import { ShiprocketClient, type TrackingResult } from "./shiprocket.client.js";
 import { loadShiprocketConfig, ShiprocketConfigError } from "./shiprocket.config.js";
+import { isAiAdoption } from "../workspace/workspace.context.js";
 
 // A pure, read-only "what does Shiprocket say right now" lookup - unlike refreshTracking() in
 // shiprocket.shipments.service.ts, this never writes back to the CRM's own Shipment row. It exists
@@ -31,6 +32,7 @@ function getClient(): ShiprocketClient {
 /** Live tracking for one AWB, cached briefly. Never throws - a disabled/misconfigured/unreachable
  *  Shiprocket, or an AWB it doesn't recognise, is reported via `error`/`tracking: null`. */
 export async function getLiveTracking(awb: string): Promise<LiveTrackingResult> {
+  if (isAiAdoption()) return { tracking: null, error: "Shiprocket is not configured" }; // before the cache and the shared client, which belong to the main CRM
   const cached = trackingCache.get(awb);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
 

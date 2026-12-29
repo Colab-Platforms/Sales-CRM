@@ -45,6 +45,7 @@ import type {
   ListCustomersQuery,
   NextBestActionInfo,
 } from "./customers.types.js";
+import { isAiAdoption } from "../workspace/workspace.context.js";
 
 // Live Shopify customer overlay for Customer 360 - additive only, never replaces CRM-owned fields.
 // Same in-process TTL Map idiom as orders.live.service.ts/orders.service.ts. Keyed by mobile+email
@@ -59,6 +60,7 @@ const shopifyCustomerOverlayCache = new Map<string, { value: ShopifyCustomerOver
 
 async function fetchShopifyCustomerOverlay(mobile: string | null, email: string | null): Promise<ShopifyCustomerOverlayResult> {
   if (!mobile && !email) return { customer: null };
+  if (isAiAdoption()) return { customer: null }; // before the cache: a customer the main CRM loaded must not show up on the AI Adoption side
   const cacheKey = `${mobile ?? ""}|${email ?? ""}`;
 
   const cached = shopifyCustomerOverlayCache.get(cacheKey);

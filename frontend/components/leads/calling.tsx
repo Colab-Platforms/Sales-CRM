@@ -20,6 +20,7 @@ import { Button } from "@/components/ui/button";
 import { useCallTranscriptStream } from "./use-call-transcript-stream";
 import type { Call } from "@/lib/api-client/types/calling.types";
 import type { LeadFollowUp } from "@/lib/api-client/types/tasks.types";
+import { useIsAiAdoption } from "@/lib/workspace";
 
 export { CALL_STATUS_VARIANT, TERMINAL_CALL_STATUSES };
 
@@ -139,13 +140,14 @@ export function CallHistoryEntry({ leadId, call, currentFollowUp }: { leadId: st
 }
 
 export function ClickToCallButton({ lead }: { lead: CallableLead }) {
+  const isAi = useIsAiAdoption(); // no calling on that side
   const initiateCall = useInitiateCallMutation(lead.id);
-  const { data: virtualNumbers = [] } = useQuery(virtualNumbersQueryOptions());
+  const { data: virtualNumbers = [] } = useQuery({ ...virtualNumbersQueryOptions(), enabled: !isAi });
   const [virtualNumberId, setVirtualNumberId] = useState("");
   const [activeCallId, setActiveCallId] = useState<string | null>(null);
   const selected = virtualNumberId || virtualNumbers[0]?.id || "";
 
-  if (!lead.mobile) return null;
+  if (!lead.mobile || isAi) return null;
 
   return (
     <div className="flex items-center gap-1">

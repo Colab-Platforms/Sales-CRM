@@ -4,6 +4,7 @@
 // Cashfree's own sandbox or production host. (The older CASHFREE_API_URL / CASHFREE_BASE_URL variables are ignored.)
 
 import { sandboxProblems } from "./cashfree.sandbox-guard.js";
+import { assertMainWorkspace } from "../workspace/workspace.context.js";
 
 export type CashfreeEnvironment = "sandbox" | "production";
 
@@ -73,6 +74,7 @@ export function resolvePublicBackendUrl(env: Env = process.env): string | null {
 }
 
 export function loadCashfreeConfig(env: Env = process.env): CashfreeConfig {
+  assertMainWorkspace("Cashfree", CashfreeConfigError);
   if (!flag(env)) throw new CashfreeConfigError("Cashfree is not enabled (CASHFREE_ENABLED is not true)");
   // a sandbox TEST run is refused outright when anything could reach production (no effect on a normal process)
   const sandbox = sandboxProblems(env);

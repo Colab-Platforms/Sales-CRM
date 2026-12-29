@@ -36,6 +36,7 @@ import { MessageComposer } from "./message-composer";
 import { NewChatDialog } from "./new-chat-dialog";
 import { CreateLeadDialog } from "@/components/leads/create-lead-dialog";
 import type { ConversationListResult, ConversationSummary, Pagination, WhatsAppMessageHistoryItem } from "@/lib/api-client/types/whatsapp-history.types";
+import { useIsAiAdoption } from "@/lib/workspace";
 
 export type InboxView = "inbox" | "archived" | "distributors";
 export const INBOX_VIEWS: { id: InboxView; label: string }[] = [
@@ -64,6 +65,8 @@ function ConversationListPanel({
   const [search, setSearch] = useState("");
   // Inbox (default) / Archived / Lead Distributors. The backend decides what "archived" means and which chats are distributor chats - this only asks for the right list.
   const [view, setView] = useState<InboxView>("inbox");
+  const isAi = useIsAiAdoption();
+  const views = isAi ? INBOX_VIEWS.filter((tab) => tab.id !== "distributors") : INBOX_VIEWS; // bulk-sent chats stay in that side's normal Inbox
   const archivedView = view === "archived";
   const distributorsView = view === "distributors";
   const [archiveTarget, setArchiveTarget] = useState<{ leadId: string; name: string; archived: boolean } | null>(null);
@@ -135,7 +138,7 @@ function ConversationListPanel({
       <div className="border-b p-3">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
           <div className="flex gap-1 text-xs" role="tablist" aria-label="Inbox view">
-            {INBOX_VIEWS.map((tab) => (
+            {views.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
@@ -281,6 +284,7 @@ function ConversationDetailPanel({ leadId, onBack }: { leadId: string; onBack: (
   const { data, isLoading, error } = useConversationCustomer(leadId);
   const [sendOpen, setSendOpen] = useState(false);
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
+  const isAi = useIsAiAdoption(); // no orders on that side
   const [replyTarget, setReplyTarget] = useState<WhatsAppMessageHistoryItem | null>(null);
   // "Correct Message" reuses the exact same reply/composer mechanism as plain "Reply" - only this flag
   // (and the composer's own prefilled text/visual framing) differs. Never a second send pipeline.
@@ -407,9 +411,9 @@ function ConversationDetailPanel({ leadId, onBack }: { leadId: string; onBack: (
           {/* Below lg there is no right panel at all (see the Actions card at the bottom of this
               component), so the same actions stay reachable here instead of disappearing. */}
           <div className="flex gap-2 lg:hidden">
-            <Button size="sm" variant="outline" onClick={() => setCreateOrderOpen(true)} disabled={!orderAccess.allowed} title={!orderAccess.allowed ? orderAccess.reason ?? undefined : undefined}>
+            {isAi ? null : <Button size="sm" variant="outline" onClick={() => setCreateOrderOpen(true)} disabled={!orderAccess.allowed} title={!orderAccess.allowed ? orderAccess.reason ?? undefined : undefined}>
               Create Order
-            </Button>
+            </Button>}
             <Button size="sm" onClick={() => setSendOpen(true)} disabled={!hasPhone}>
               Send WhatsApp
             </Button>
@@ -487,7 +491,7 @@ function ConversationDetailPanel({ leadId, onBack }: { leadId: string; onBack: (
 
       {/* The template dialog needs only the conversation's own contact; the customer's orders (for order-based variables) exist only when the Customer 360 record is available to this viewer. */}
       {headerName ? <SendWhatsAppDialog open={sendOpen} onOpenChange={setSendOpen} leadId={leadId} customerName={headerName} orders={data?.orders ?? []} /> : null}
-      {orderCustomerName && orderAccess.allowed ? <CreateOrderDialog open={createOrderOpen} onOpenChange={setCreateOrderOpen} leadId={orderLeadId} customerName={orderCustomerName} customerMobile={headerMobile ?? null} /> : null}
+      {orderCustomerName && orderAccess.allowed && !isAi ? <CreateOrderDialog open={createOrderOpen} onOpenChange={setCreateOrderOpen} leadId={orderLeadId} customerName={orderCustomerName} customerMobile={headerMobile ?? null} /> : null}
       {data ? (
         <>
           <DeleteCustomerDialog open={deleteCustomerOpen} onOpenChange={setDeleteCustomerOpen} leadId={leadId} customerName={data.profile.name} onDeactivated={onBack} />
