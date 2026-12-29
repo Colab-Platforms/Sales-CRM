@@ -15,6 +15,7 @@ import { isDemoPathAvailable, isDemoUser } from "@/lib/demo";
 import { NAV_BY_ROLE } from "@/components/app-sidebar";
 import { isPathBlocked } from "@/lib/module-access";
 import { canOpenPath } from "@/lib/section-access";
+import { canOpenInWorkspace, isAiAdoptionUser } from "@/lib/workspace";
 
 function DashboardShell({ children }: { children: ReactNode }) {
   const user = useAuthStore((s) => s.user);
@@ -22,7 +23,7 @@ function DashboardShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   // A module this user is restricted from: its URL (typed, bookmarked or linked) sends them to the dashboard. The server refuses the module's API as well.
   // Team Lead access: a telecaller reaches an Admin section's page only when an Admin granted it (the server refuses the section's data otherwise).
-  const blocked = isPathBlocked(pathname, user?.blockedModules) || !canOpenPath(user, pathname);
+  const blocked = isPathBlocked(pathname, user?.blockedModules) || !canOpenPath(user, pathname) || !canOpenInWorkspace(user, pathname);
   useEffect(() => {
     if (blocked) router.replace("/dashboard");
   }, [blocked, router]);
@@ -45,7 +46,7 @@ function DashboardShell({ children }: { children: ReactNode }) {
             except HR, who has no leads and isn't allowed to hit this endpoint. */}
         {!demo && user.role !== "HR" && user.role !== "RECRUITER" ? <FollowUpReminders /> : null}
         {/* Global: while the user is clocked in, holds their presence stream open on any page. */}
-        {demo ? null : <AttendanceProvider />}
+        {demo || isAiAdoptionUser(user) ? null : <AttendanceProvider />}
         <div className="mx-auto flex w-full max-w-[1600px] min-w-0 flex-1 flex-col gap-6 p-4 sm:p-6 lg:p-8">
           {demo && !isDemoPathAvailable(pathname, NAV_BY_ROLE[user.role].flatMap((s) => s.items.flatMap((i) => [i.href, ...(i.children?.map((c) => c.href) ?? [])]).filter((h): h is string => Boolean(h)))) ? <DemoUnavailable /> : children}
         </div>

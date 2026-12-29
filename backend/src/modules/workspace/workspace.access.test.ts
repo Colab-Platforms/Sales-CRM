@@ -12,9 +12,10 @@ const allowed: [string, string][] = [
   ["GET", "/whatsapp/status"], ["GET", "/whatsapp/conversations"], ["GET", "/whatsapp/conversations/pending-counts"], ["GET", "/whatsapp/conversations/1/customer"], ["POST", "/whatsapp/conversations/1/messages"], ["POST", "/whatsapp/conversations/1/archive"],
   ["POST", "/whatsapp/lead-bulk/jobs"], ["GET", "/whatsapp/lead-bulk/jobs/1/recipients"], ["POST", "/whatsapp/campaigns"], ["POST", "/whatsapp/campaigns/1/launch"],
   ["POST", "/whatsapp/templates/sync"], ["POST", "/whatsapp/messages/template"], ["GET", "/whatsapp/messages/1/media"], ["GET", "/whatsapp/customers/1/status"],
+  ["GET", "/customers"], ["GET", "/customers/1/timeline"], ["GET", "/customers/1/deactivation-impact"], ["POST", "/customers/1/deactivate"],
 ];
 const refused: [string, string][] = [
-  ["GET", "/orders"], ["GET", "/orders/live"], ["GET", "/orders-dashboard"], ["GET", "/customers"], ["GET", "/customers/live"], ["GET", "/products"], ["GET", "/coupons"], ["GET", "/discounts"], ["GET", "/offers/active"],
+  ["GET", "/orders"], ["GET", "/orders/live"], ["GET", "/orders-dashboard"], ["POST", "/customers"], ["GET", "/customers/live"], ["GET", "/customers/1"], ["GET", "/customers/1/audit"], ["GET", "/customers/live/timeline/x"], ["GET", "/products"], ["GET", "/coupons"], ["GET", "/discounts"], ["GET", "/offers/active"],
   ["POST", "/payments/1/link"], ["GET", "/shipments"], ["GET", "/delivery/pincode"], ["GET", "/abandonments"], ["GET", "/fastrr-recovery"], ["GET", "/recruitment/jobs"], ["GET", "/refund-requests"],
   ["GET", "/attendance/me"], ["GET", "/report-automation"], ["GET", "/tickets/open-count"], ["GET", "/performance-matrix"], ["GET", "/incentives"],
   ["POST", "/lead/lpl/sync"], ["GET", "/lead/lpl"],

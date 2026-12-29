@@ -17,6 +17,7 @@ import { usePreviewTemplateMutation } from "@/lib/api-client/mutations/whatsapp-
 import { usePreviewAudienceMutation, useCreateCampaignMutation } from "@/lib/api-client/mutations/whatsapp-campaigns.mutations";
 import type { AudienceFilters } from "@/lib/api-client/types/whatsapp-campaigns.types";
 import { useAuthStore } from "@/stores/auth-store";
+import { isAiAdoptionUser } from "@/lib/workspace";
 
 function dayBoundary(day: string | undefined, time: string): string | undefined {
   if (!day) return undefined;
@@ -42,7 +43,7 @@ function toAudienceFilters(search: string, filters: CustomersFilters): AudienceF
 export function WhatsAppCampaignCreateView() {
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const showOwner = user !== null && user.role !== "SALESPERSON";
+  const showOwner = user !== null && user.role !== "SALESPERSON" && !isAiAdoptionUser(user); // the salesperson list comes with the Orders filters
   const { salespeople } = useOrderFilterOptions(showOwner);
 
   const [name, setName] = useState("");

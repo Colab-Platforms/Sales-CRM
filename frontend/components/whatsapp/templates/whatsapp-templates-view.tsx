@@ -16,12 +16,14 @@ import { TemplateDetailDialog } from "./template-detail-dialog";
 import { TemplateFormDialog } from "./template-form-dialog";
 import { TemplatesFiltersBar, type TemplateFilters } from "./templates-filters";
 import { TemplatesTable, TemplatesTableSkeleton } from "./templates-table";
+import { isAiAdoptionUser } from "@/lib/workspace";
 
 const PAGE_SIZE = 20;
 const SEARCH_DEBOUNCE_MS = 350;
 
 export function WhatsAppTemplatesView() {
   const user = useAuthStore((s) => s.user);
+  const isAi = isAiAdoptionUser(user); // Meta is that side's only provider
   const canManage = user?.role === "ADMIN";
 
   const [page, setPage] = useState(1);
@@ -90,10 +92,10 @@ export function WhatsAppTemplatesView() {
         </div>
         {canManage ? (
           <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => handleSync()} disabled={syncMutation.isPending}>
+            {isAi ? null : <Button variant="outline" onClick={() => handleSync()} disabled={syncMutation.isPending}>
               <RefreshCw data-icon="inline-start" className={syncMutation.isPending ? "animate-spin" : undefined} />
               Sync from provider
-            </Button>
+            </Button>}
             {/* Meta templates come from Settings -> WhatsApp Config, not the env-configured provider; only an APPROVED synced
                 Meta template can be sent to a conversation that is on Meta. */}
             <Button variant="outline" onClick={() => handleSync("META")} disabled={syncMutation.isPending}>

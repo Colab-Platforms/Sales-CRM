@@ -357,9 +357,9 @@ class WhatsAppService {
     } satisfies Prisma.WhatsAppMessageFindManyArgs;
     let recent = await this.db.whatsAppMessage.findMany({ where, take: RECENT_WINDOW, ...recentArgs });
     // AI Adoption keeps its bulk-sent chats in this list, and one bulk send is larger than the window: without this, everyone who replied before or during the send would drop out of the Inbox.
-    if (isAiAdoption() && recent.length === RECENT_WINDOW) {
-      const repliedLeadIds = await this.lastRepliedLeadIds(where, RECENT_WINDOW);
-      const replied = await this.db.whatsAppMessage.findMany({ where: { AND: [where, { leadId: { in: repliedLeadIds } }] }, distinct: ["leadId"], ...recentArgs });
+    const repliedAt = isAiAdoption() ? await this.lastReplies(where, RECENT_WINDOW) : new Map<string, number>();
+    if (repliedAt.size > 0 && recent.length === RECENT_WINDOW) {
+      const replied = await this.db.whatsAppMessage.findMany({ where: { AND: [where, { leadId: { in: [...repliedAt.keys()] } }] }, distinct: ["leadId"], ...recentArgs });
       recent = [...recent, ...replied].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     }
 
@@ -431,7 +431,11 @@ class WhatsAppService {
       const flagged = new Set((await this.db.whatsAppConversation.findMany({ where: { leadId: { in: groupedLeadIds }, distributorSince: { not: null } }, select: { leadId: true } })).map((c) => c.leadId));
       if (flagged.size > 0) for (const [key, g] of groups) if (g.leadIds.some((id) => flagged.has(id))) groups.delete(key);
     }
-    const deduped = [...groups.values()].map((g) => g.rep).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    // Newest message first. AI Adoption (repliedAt is empty on the main side): chats where the customer has replied come first, the newest reply on top, so they are not buried under a bulk send.
+    const deduped = [...groups.values()]
+      .map(({ rep, leadIds }) => ({ rep, reply: Math.max(0, ...leadIds.map((id) => repliedAt.get(id) ?? 0)) }))
+      .sort((a, b) => b.reply - a.reply || b.rep.createdAt.getTime() - a.rep.createdAt.getTime())
+      .map(({ rep }) => rep);
     const memberLeadIds = new Map([...groups.values()].map((g) => [g.rep.leadId!, g.leadIds]));
 
     // Archived conversations are hidden from the normal inbox (default/archived=false) - or, with
@@ -497,10 +501,10 @@ class WhatsAppService {
     return { items, pagination: { page: query.page, pageSize: query.pageSize, totalItems, totalPages: Math.ceil(totalItems / query.pageSize) }, ...(unmatched.length > 0 && query.page === 1 ? { unmatched } : {}) };
   }
 
-  /** The `take` leads whose customer wrote most recently. */
-  private async lastRepliedLeadIds(where: Prisma.WhatsAppMessageWhereInput, take: number): Promise<string[]> {
+  /** When each of the `take` customers who wrote most recently last wrote, by lead id. */
+  private async lastReplies(where: Prisma.WhatsAppMessageWhereInput, take: number): Promise<Map<string, number>> {
     const replied = await this.db.whatsAppMessage.groupBy({ by: ["leadId"], where: { AND: [where, { direction: "INBOUND", leadId: { not: null } }] }, _max: { createdAt: true }, orderBy: { _max: { createdAt: "desc" } }, take });
-    return replied.map((r) => r.leadId!);
+    return new Map(replied.map((r) => [r.leadId!, r._max.createdAt!.getTime()]));
   }
 
   /** The displayable fields of just these messages, so the list never reads the text of the whole window. */

@@ -13,6 +13,8 @@ const ALLOWED: readonly { method?: "GET"; path: RegExp }[] = [
   { method: "GET", path: /^\/manager\/./ }, // Reports, and the group / salesperson lists; every figure is counted from this side's own tables
   { path: /^\/lead\/leads(\/|$)/ }, // not /lead/lpl (Google Sheets)
   { path: /^\/segments(\/|$)/ },
+  { method: "GET", path: /^\/customers(\/[^/]+\/(timeline|deactivation-impact))?$/ }, // the lead page's timeline and the Inbox's New Chat / Delete Customer; not /customers/live (Shopify)
+  { path: /^\/customers\/[^/]+\/deactivate$/ },
   { method: "GET", path: /^\/audit$/ },
   { path: /^\/tasks\/./ },
   { method: "GET", path: /^\/calling\/(call-outcomes|leads\/[^/]+\/calls)$/ }, // read by the lead page; no calls can be placed

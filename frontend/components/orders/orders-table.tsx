@@ -10,6 +10,8 @@ import { PaymentStatusBadge } from "./payment-status-badge";
 import { OrderRowActions } from "./order-row-actions";
 import { OrderTagChips } from "./order-tag-chips";
 import type { LiveOrderListItem, OrderListItem } from "@/lib/api-client/types/orders.types";
+import { isAiAdoptionUser } from "@/lib/workspace";
+import { useAuthStore } from "@/stores/auth-store";
 
 // Accepts either the CRM-DB-backed list item or the live-Shopify one. The live one's customer link is
 // nullable for a Shopify order the CRM hasn't synced yet (ADMIN-only, see orders.live.service.ts) -
@@ -47,8 +49,9 @@ export function orderDetailHref(id: string) {
   return `/dashboard/orders/${id}`;
 }
 
+/** A customer's page. AI Adoption has no Customer 360 page, so there it is the lead's page. */
 export function customerDetailHref(leadId: string) {
-  return `/dashboard/customers/${leadId}`;
+  return `/dashboard/${isAiAdoptionUser(useAuthStore.getState().user) ? "leads" : "customers"}/${leadId}`;
 }
 
 /** Row checkboxes, shown only when the list offers "Download selected orders". */

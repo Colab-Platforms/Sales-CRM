@@ -208,8 +208,23 @@ describe("sending and replies on the AI Adoption side", () => {
     const row = all.items.find((item) => item.leadId === replied.id);
     assert.ok(row, "the chat with the reply is missing from the Inbox");
     assert.equal(row.lastMessage.direction, "OUTBOUND"); // its real newest message
-    assert.equal(all.items.at(-1)!.leadId, replied.id); // newest first
+    assert.equal(all.items[0]!.leadId, replied.id); // replies first
     assert.equal(new Set(all.items.map((item) => item.leadId)).size, all.items.length);
+  });
+
+  it("lists customers who replied first, the newest reply on top; main stays newest message first", async () => {
+    const admin = { id: randomUUID(), role: "ADMIN" as const, username: "a" };
+    for (const [side, expected] of [["main", ["quiet", "early", "late"]], ["ai_adoption", ["late", "early", "quiet"]]] as const) {
+      const ids: Record<string, string> = {};
+      for (const [i, name] of ["early", "late", "quiet"].entries()) ids[(await addLead(side, `+91981111111${i}`)).id] = name;
+      const idOf = (name: string) => Object.keys(ids).find((id) => ids[id] === name)!;
+      await sent(side, `${side}-1`, 60, { direction: "INBOUND", leadId: idOf("early") });
+      await sent(side, `${side}-2`, 30, { direction: "INBOUND", leadId: idOf("late") });
+      await sent(side, `${side}-3`, 5, { leadId: idOf("early") }); // our answer does not move a chat
+      await sent(side, `${side}-4`, 1, { leadId: idOf("quiet") });
+      const list = await on(side, () => new WhatsAppService().listConversations(admin, { page: 1, pageSize: 20 }));
+      assert.deepEqual(list.items.map((item) => ids[item.leadId]), expected, side);
+    }
   });
 
   it("does not start the distributor follow-up", async () => {

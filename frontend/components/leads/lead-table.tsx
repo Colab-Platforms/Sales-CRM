@@ -49,6 +49,7 @@ import type {
 import type { LeadWorkingStatus } from "@/lib/api-client/types/dashboard.types";
 import type { Role } from "@/lib/api-client/types/auth.types";
 import type { LeadFollowUp } from "@/lib/api-client/types/tasks.types";
+import { useIsAiAdoption } from "@/lib/workspace";
 
 // Every history-showing surface (this table's popup, the lead detail page) links back to a single
 // per-lead page, so a salesperson's "My Leads" list stops routing into the unrelated Customer 360
@@ -120,6 +121,8 @@ function CallHistoryDialogContent({ lead }: { lead: CallHistoryLead }) {
 
 export function CallHistoryButton({ lead }: { lead: CallHistoryLead }) {
   const [isOpen, setIsOpen] = useState(false);
+  const isAi = useIsAiAdoption();
+  if (isAi) return null; // no calling on that side
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>

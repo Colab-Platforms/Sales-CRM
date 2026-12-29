@@ -40,6 +40,7 @@ import { formatDateTime } from "@/lib/order-status";
 import { whatsappChatHref } from "@/lib/whatsapp-chat-href";
 import { LEAD_PRIORITY_LABELS } from "@/lib/customer-status";
 import type { LplDetails } from "@/lib/api-client/types/lead.types";
+import { isAiAdoptionUser } from "@/lib/workspace";
 
 function ShopDetails({ details }: { details: LplDetails }) {
   const fields = [
@@ -130,21 +131,22 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
 
   const currentUser = useAuthStore((s) => s.user);
   const role = currentUser?.role;
+  const isAi = isAiAdoptionUser(currentUser); // that side has no calls, orders or abandoned checkouts
 
   const { data: lead, isLoading, error, refetch } = useQuery(leadDetailQueryOptions(leadId));
-  const { data: latestAbandonment } = useQuery(abandonmentByLeadQueryOptions(leadId));
+  const { data: latestAbandonment } = useQuery({ ...abandonmentByLeadQueryOptions(leadId), enabled: !isAi });
   // The abandoned lead that was actually opened (?abandonmentId=): loaded by its own id, and only used when it really belongs to THIS lead. Otherwise the lead's latest one is shown - a stale
   // or foreign id can never put another customer's details on this page.
-  const { data: selectedAbandonment } = useQuery({ ...abandonmentDetailQueryOptions(abandonmentParam ?? ""), enabled: Boolean(abandonmentParam) });
+  const { data: selectedAbandonment } = useQuery({ ...abandonmentDetailQueryOptions(abandonmentParam ?? ""), enabled: Boolean(abandonmentParam) && !isAi });
   const abandonment = selectedAbandonment && selectedAbandonment.lead.id === leadId ? selectedAbandonment : latestAbandonment;
   const checkoutForOrder = abandonmentParam ?? (abandonment && (abandonment.status === "ACTIVE" || abandonment.status === "IN_PROGRESS") ? abandonment.id : undefined);
   // Dedicated calls query, not `lead.calls` - it's the endpoint that already selects `transcript` and
   // polls while one is still transcribing (leadCallsQueryOptions), same one the table's call-history
   // popup uses. `lead.calls` (from the Lead fetch above) never carried transcript data at all.
-  const { data: calls = [] } = useQuery({ ...leadCallsQueryOptions(leadId), enabled: Boolean(lead) });
+  const { data: calls = [] } = useQuery({ ...leadCallsQueryOptions(leadId), enabled: Boolean(lead) && !isAi });
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<"calls" | "timeline" | "assignments" | "abandonment">("calls");
+  const [activeTab, setActiveTab] = useState<"calls" | "timeline" | "assignments" | "abandonment">(isAi ? "timeline" : "calls");
   const [sendWhatsAppOpen, setSendWhatsAppOpen] = useState(false);
   const [createOrderOpen, setCreateOrderOpen] = useState(false);
 
@@ -206,14 +208,16 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
               Shopify push) the WhatsApp Inbox's "Create Order" action already uses - never a second
               order-creation implementation. leadId/customerName/customerMobile are the same generic
               props that dialog already takes; only the entry point differs. */}
-          <button
-            type="button"
-            onClick={() => setCreateOrderOpen(true)}
-            className="sketch-press inline-flex items-center gap-1.5 rounded-xl border border-ink-line bg-card px-3.5 py-1.5 text-xs font-bold text-foreground shadow-xl shadow-black/5 hover:bg-muted"
-          >
-            <ShoppingCart className="size-3.5 text-primary" />
-            <span>Create Order</span>
-          </button>
+          {isAi ? null : (
+            <button
+              type="button"
+              onClick={() => setCreateOrderOpen(true)}
+              className="sketch-press inline-flex items-center gap-1.5 rounded-xl border border-ink-line bg-card px-3.5 py-1.5 text-xs font-bold text-foreground shadow-xl shadow-black/5 hover:bg-muted"
+            >
+              <ShoppingCart className="size-3.5 text-primary" />
+              <span>Create Order</span>
+            </button>
+          )}
 
           {/* Tactile Doodle Edit Button */}
           <button
@@ -226,13 +230,15 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
           </button>
 
           {/* Customer 360 link as doodle chip */}
-          <Link
-            href={`/dashboard/customers/${lead.id}`}
-            className="sketch-press inline-flex items-center gap-1.5 rounded-xl border border-ink-line bg-card px-3.5 py-1.5 text-xs font-bold text-foreground shadow-xl shadow-black/5 hover:bg-muted"
-          >
-            <ExternalLink className="size-3.5 text-primary" />
-            <span>Customer 360</span>
-          </Link>
+          {isAi ? null : (
+            <Link
+              href={`/dashboard/customers/${lead.id}`}
+              className="sketch-press inline-flex items-center gap-1.5 rounded-xl border border-ink-line bg-card px-3.5 py-1.5 text-xs font-bold text-foreground shadow-xl shadow-black/5 hover:bg-muted"
+            >
+              <ExternalLink className="size-3.5 text-primary" />
+              <span>Customer 360</span>
+            </Link>
+          )}
 
           {/* Tactile Delete button for Admin only */}
           {role === "ADMIN" ? (
@@ -373,28 +379,30 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
           </div>
 
           {/* The customer's earlier orders (CRM and the store's own history), visible straight away - not hidden behind a tab. */}
-          <LeadPreviousOrdersCard abandonment={abandonment} />
+          {isAi ? null : <LeadPreviousOrdersCard abandonment={abandonment} />}
         </div>
 
         {/* Right Column (7 cols): Doodle Binder Workspace with Tabs */}
         <div className="min-w-0 space-y-0 @4xl:col-span-8">
           {/* Doodle Binder Tabs Bar */}
           <div className="flex items-center gap-1.5 overflow-x-auto border-b-[2px] border-ink-line px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <button
-              type="button"
-              onClick={() => setActiveTab("calls")}
-              className={`sketch-press flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-[12px_10px_0_0] border border-b-0 border-ink-line px-4 py-2 text-xs font-extrabold transition-all ${
-                activeTab === "calls"
-                  ? "-mb-[2px] border-b-card bg-card pb-2.5 text-foreground shadow-[0_-2px_0_0_var(--sketch-shadow)]"
-                  : "bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
-            >
-              <Phone className="size-3.5" />
-              <span>Calls &amp; Feedback</span>
-              <span className="rounded-full bg-primary/15 px-1.5 py-0.2 font-mono text-[10px] font-bold text-primary">
-                {calls.length}
-              </span>
-            </button>
+            {isAi ? null : (
+              <button
+                type="button"
+                onClick={() => setActiveTab("calls")}
+                className={`sketch-press flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-t-[12px_10px_0_0] border border-b-0 border-ink-line px-4 py-2 text-xs font-extrabold transition-all ${
+                  activeTab === "calls"
+                    ? "-mb-[2px] border-b-card bg-card pb-2.5 text-foreground shadow-[0_-2px_0_0_var(--sketch-shadow)]"
+                    : "bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                <Phone className="size-3.5" />
+                <span>Calls &amp; Feedback</span>
+                <span className="rounded-full bg-primary/15 px-1.5 py-0.2 font-mono text-[10px] font-bold text-primary">
+                  {calls.length}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -538,7 +546,7 @@ export function LeadDetailView({ leadId }: { leadId: string }) {
           optional and stays hidden whenever there are none, exactly as it does for a customer with
           no orders yet on Customer 360. */}
       <SendWhatsAppDialog open={sendWhatsAppOpen} onOpenChange={setSendWhatsAppOpen} leadId={lead.id} customerName={name} orders={[]} />
-      <CreateOrderDialog open={createOrderOpen} onOpenChange={setCreateOrderOpen} leadId={lead.id} customerName={name} customerMobile={lead.mobile} abandonmentId={checkoutForOrder} />
+      {isAi ? null : <CreateOrderDialog open={createOrderOpen} onOpenChange={setCreateOrderOpen} leadId={lead.id} customerName={name} customerMobile={lead.mobile} abandonmentId={checkoutForOrder} />}
     </div>
   );
 }

@@ -45,6 +45,7 @@ import { CustomerStatusBadge } from "@/components/customers/customer-status-badg
 import { NextBestActionCard } from "@/components/customers/next-best-action-card";
 import { CustomerOrdersList } from "@/components/customers/customer-orders-list";
 import type { Customer360 } from "@/lib/api-client/types/customers.types";
+import { useIsAiAdoption } from "@/lib/workspace";
 
 function AiHandoffCard({ leadId }: { leadId: string }) {
   const { data, isPending, error } = useQuery(conversationDetailQueryOptions(leadId));
@@ -52,13 +53,14 @@ function AiHandoffCard({ leadId }: { leadId: string }) {
   const assign = useAssignConversationMutation();
   const handoff = useHandoffConversationMutation();
   const returnToAi = useReturnConversationToAiMutation();
+  const isAi = useIsAiAdoption(); // that side has no automatic replies: only who the chat is assigned to
 
   return (
     <Card className="shrink-0">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           {data?.mode === "AI" ? <Bot className="size-4" /> : <UserIcon className="size-4" />}
-          Conversation Mode
+          {isAi ? "Assigned to" : "Conversation Mode"}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -73,9 +75,9 @@ function AiHandoffCard({ leadId }: { leadId: string }) {
         ) : (
           <>
             <div className="flex items-center justify-between">
-              <Badge className={data.mode === "AI" ? "bg-violet-500/10 text-violet-600 dark:text-violet-400" : ""} variant={data.mode === "AI" ? "default" : "secondary"}>
+              {isAi ? null : <Badge className={data.mode === "AI" ? "bg-violet-500/10 text-violet-600 dark:text-violet-400" : ""} variant={data.mode === "AI" ? "default" : "secondary"}>
                 {data.mode === "AI" ? "AI is replying" : "Human handling"}
-              </Badge>
+              </Badge>}
               <span className="text-xs text-muted-foreground">{data.assignedTo ? `Assigned: ${data.assignedTo.name}` : "Unassigned"}</span>
             </div>
 
@@ -96,7 +98,7 @@ function AiHandoffCard({ leadId }: { leadId: string }) {
               </Button>
             ) : null}
 
-            {data.mode === "AI" ? (
+            {isAi ? null : data.mode === "AI" ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -206,6 +208,7 @@ function ActionsCard({
   onAddContact: () => void;
   onEditContact: () => void;
 }) {
+  const isAi = useIsAiAdoption(); // no orders on that side
   return (
     <Card className="shrink-0">
       <CardHeader>
@@ -238,10 +241,12 @@ function ActionsCard({
           <MessageCircle data-icon="inline-start" />
           Send WhatsApp
         </Button>
-        <Button size="sm" variant="outline" className="h-auto min-h-8 w-full min-w-0 justify-center py-1.5 text-center leading-tight whitespace-normal" onClick={onCreateOrder} disabled={!canCreateOrder} title={!canCreateOrder ? createOrderBlockedReason ?? undefined : undefined}>
-          <ShoppingCart data-icon="inline-start" />
-          Create Order
-        </Button>
+        {isAi ? null : (
+          <Button size="sm" variant="outline" className="h-auto min-h-8 w-full min-w-0 justify-center py-1.5 text-center leading-tight whitespace-normal" onClick={onCreateOrder} disabled={!canCreateOrder} title={!canCreateOrder ? createOrderBlockedReason ?? undefined : undefined}>
+            <ShoppingCart data-icon="inline-start" />
+            Create Order
+          </Button>
+        )}
         <Button size="sm" variant="outline" className="h-auto min-h-8 w-full min-w-0 justify-center py-1.5 text-center leading-tight whitespace-normal" onClick={onDeleteChat} disabled={!data || Boolean(data.readOnly)}>
           {isArchived ? <ArchiveRestore data-icon="inline-start" /> : <Archive data-icon="inline-start" />}
           {isArchived ? "Restore Chat" : "Delete Chat"}
@@ -256,7 +261,7 @@ function ActionsCard({
           <UserX data-icon="inline-start" />
           Delete Customer
         </Button>
-        {!canCreateOrder && createOrderBlockedReason ? (
+        {!isAi && !canCreateOrder && createOrderBlockedReason ? (
           <div className="col-span-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" data-testid="create-order-blocked">
             <span>{createOrderBlockedReason}</span>
             {onRetryCreateOrderAccess ? <button type="button" className="font-medium text-primary hover:underline" onClick={onRetryCreateOrderAccess}>Retry</button> : null}
@@ -348,6 +353,7 @@ export function ConversationContextPanel({
 }) {
   const { data, isLoading, error, notFound, refetch, isFetching } = useConversationCustomer(leadId);
   const queryClient = useQueryClient();
+  const isAi = useIsAiAdoption();
   const [addContactOpen, setAddContactOpen] = useState(false);
   const [editContactOpen, setEditContactOpen] = useState(false);
 
@@ -417,11 +423,11 @@ export function ConversationContextPanel({
           />
           <CustomerDetailsCard customer={data} />
           <NextBestActionCard nba={data.nextBestAction} compact />
-          <CustomerOrdersList orders={data.orders} compact />
+          {isAi ? null : <CustomerOrdersList orders={data.orders} compact />}
         </>
       )}
       <AiHandoffCard leadId={leadId} />
-      <OrderDraftCard leadId={leadId} />
+      {isAi ? null : <OrderDraftCard leadId={leadId} />}
 
       <CreateLeadDialog
         open={addContactOpen}

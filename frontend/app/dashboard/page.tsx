@@ -12,15 +12,17 @@ import { ManagerSalesDashboard } from "@/components/manager-dashboard/manager-sa
 import { AdminDashboardView } from "@/components/dashboard/admin-dashboard";
 import { LeadDistributionDashboard } from "@/components/abandonment/lead-distribution-dashboard";
 import { TelecallerLeadSummary } from "@/components/abandonment/telecaller-lead-summary";
+import { useIsAiAdoption } from "@/lib/workspace";
 
 export default function DashboardPage() {
   const router = useRouter();
   const role = useAuthStore((s) => s.user?.role);
   const teamView = useAuthStore((s) => hasSection(s.user, "dashboard"));
+  const isAi = useIsAiAdoption();
   const { data, isLoading, error } = useDashboard();
 
   // HR and recruiters have no dashboard - send them to their main page instead.
-  const home = role ? HOME_BY_ROLE[role] : undefined;
+  const home = role && !isAi ? HOME_BY_ROLE[role] : undefined; // AI Adoption has neither of those pages
   useEffect(() => {
     if (home) router.replace(home);
   }, [home, router]);
@@ -77,7 +79,7 @@ export default function DashboardPage() {
       {data.role === "ADMIN" && (
         <div className="space-y-8">
           <AdminDashboardView data={data} />
-          <LeadDistributionDashboard />
+          {isAi ? null : <LeadDistributionDashboard />}
         </div>
       )}
     </>

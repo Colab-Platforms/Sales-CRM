@@ -36,6 +36,7 @@ import {
 import { checkVariablePlacement, parameterNameProblems } from "@/lib/whatsapp-template-placement";
 import { useAuthStore } from "@/stores/auth-store";
 import type { TemplateButton, TemplateButtonType, TemplateComponents, TemplateHeader, TemplateHeaderType, SubmitTemplateResult, WhatsAppProvider, WhatsAppTemplate } from "@/lib/api-client/types/whatsapp-templates.types";
+import { useIsAiAdoption } from "@/lib/workspace";
 
 const textareaClass =
   "w-full min-w-0 resize-y rounded-lg border border-input bg-transparent px-2.5 py-1.5 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30";
@@ -49,8 +50,10 @@ function Counter({ value, max }: { value: number; max: number }) {
  *  has, since a draft is never sent anywhere on its own. */
 function useConfiguredProviders(): Partial<Record<WhatsAppProvider, boolean>> {
   const token = useAuthStore((s) => s.token);
+  const isAi = useIsAiAdoption();
   const legacy = useQuery({ ...whatsappStatusQueryOptions(), enabled: Boolean(token) }).data;
-  const meta = useQuery({ ...whatsappCloudConfigQueryOptions(), enabled: Boolean(token) }).data;
+  const meta = useQuery({ ...whatsappCloudConfigQueryOptions(), enabled: Boolean(token) && !isAi }).data;
+  if (isAi) return {}; // Meta only, on the main CRM's connection
   return {
     AISENSY: legacy?.configured && legacy.provider === "AISENSY",
     GUPSHUP: legacy?.configured && legacy.provider === "GUPSHUP",
@@ -102,10 +105,11 @@ interface TemplateFormDialogProps {
 export function TemplateFormDialog({ open, onOpenChange, template, onSaved }: TemplateFormDialogProps) {
   const isEdit = Boolean(template);
   const configured = useConfiguredProviders();
+  const isAi = useIsAiAdoption();
 
   const [name, setName] = useState(template?.name ?? "");
   const [nameTouched, setNameTouched] = useState(false);
-  const [provider, setProvider] = useState<WhatsAppProvider>(template?.provider ?? "AISENSY");
+  const [provider, setProvider] = useState<WhatsAppProvider>(template?.provider ?? (isAi ? "META" : "AISENSY"));
   const [category, setCategory] = useState(template?.category ?? "");
   const [language, setLanguage] = useState(template?.language ?? "en");
   const [body, setBody] = useState(template?.body ?? "");
@@ -136,7 +140,7 @@ export function TemplateFormDialog({ open, onOpenChange, template, onSaved }: Te
   function reset() {
     setName(template?.name ?? "");
     setNameTouched(false);
-    setProvider(template?.provider ?? "AISENSY");
+    setProvider(template?.provider ?? (isAi ? "META" : "AISENSY"));
     setCategory(template?.category ?? "");
     setLanguage(template?.language ?? "en");
     setBody(template?.body ?? "");
@@ -260,7 +264,7 @@ export function TemplateFormDialog({ open, onOpenChange, template, onSaved }: Te
                   <div className="grid gap-1.5">
                     <Label htmlFor="template-provider">Provider</Label>
                     <NativeSelect id="template-provider" value={provider} onChange={(e) => setProvider(e.target.value as WhatsAppProvider)} disabled={isEdit}>
-                      {(Object.keys(PROVIDER_LABELS) as WhatsAppProvider[]).map((p) => (
+                      {(isAi ? (["META"] as const) : (Object.keys(PROVIDER_LABELS) as WhatsAppProvider[])).map((p) => (
                         <option key={p} value={p}>
                           {PROVIDER_LABELS[p]}
                           {configured[p] === false ? " (not configured)" : ""}

@@ -25,6 +25,7 @@ import { PROVIDER_LABELS } from "@/lib/whatsapp-template-status";
 import { MESSAGE_STATUS_COLORS, MESSAGE_STATUS_LABELS } from "@/lib/whatsapp-message-status";
 import { formatDateTime } from "@/lib/order-status";
 import { useAuthStore } from "@/stores/auth-store";
+import { customerDetailHref } from "@/components/orders/orders-table";
 
 const PAGE_SIZE = 25;
 const ALL = "ALL";
@@ -314,7 +315,7 @@ export function WhatsAppCampaignDetailView({ id }: { id: string }) {
                   {recipientsQuery.data.items.map((r) => (
                     <TableRow key={r.id}>
                       <TableCell>
-                        <Link href={`/dashboard/customers/${r.customer.leadId}`} className="text-primary hover:underline">
+                        <Link href={customerDetailHref(r.customer.leadId)} className="text-primary hover:underline">
                           {r.customer.name}
                         </Link>
                       </TableCell>
