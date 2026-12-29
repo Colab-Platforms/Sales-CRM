@@ -8,3 +8,4 @@ sales-crm-511807-*.json
 .windsurf/
 .agents/
 .env.sandbox.local
+.env.ai-adoption

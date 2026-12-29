@@ -40,6 +40,7 @@ import { attendanceService } from "./modules/attendance/attendance.service.js";
 import { assertSandboxProcess } from "./modules/cashfree/cashfree.sandbox-guard.js";
 import { installGracefulShutdown } from "./lib/gracefulShutdown.js";
 import { drainWhatsAppBackgroundWork } from "./modules/whatsapp/whatsapp.service.js";
+import { startAiAdoption } from "./modules/workspace/workspace.startup.js";
 
 // A Cashfree SANDBOX test run (CRM_SANDBOX_MODE=true) refuses to start when it could reach production; any other process is unaffected.
 assertSandboxProcess();
@@ -100,6 +101,9 @@ app.use("/api", routes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
+
+// The AI Adoption side (its own tables, same code). Nothing happens unless AI_ADOPTION_DATABASE_URL is set, and a problem there never stops the main CRM.
+await startAiAdoption();
 
 const PORT = process.env.PORT || 5000;
 const server = app.listen(PORT, () => {

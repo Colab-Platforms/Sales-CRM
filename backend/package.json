@@ -11,6 +11,8 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
+    "db:deploy:ai": "prisma migrate deploy --config prisma.ai-adoption.config.ts",
+    "ai-adoption:setup": "tsx src/scripts/ai-adoption-setup.ts",
     "test": "tsx --test src/**/*.test.ts",
     "test:db": "tsx --test src/**/*.db-test.ts",
     "db:seed:dev-orders": "tsx prisma/seed-dev-orders.ts",
