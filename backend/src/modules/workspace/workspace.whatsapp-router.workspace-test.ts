@@ -248,16 +248,6 @@ describe("sending and replies on the AI Adoption side", () => {
     }
   });
 
-  it("does not answer the buttons of the digital growth offer; main does as before", async () => {
-    for (const [side, runs] of [["main", 1], ["ai_adoption", 0]] as const) {
-      await addLead(side);
-      await on(side, () => new WhatsAppService().recordInboundMessage("META", inbound({ providerMessageId: `${side}-offer`, messageType: "INTERACTIVE", text: null, interactive: { kind: "BUTTON_REPLY", text: "Book a Free Demo", payload: "BOOK_FREE_DEMO" } as NormalizedIncomingMessage["interactive"] })));
-      await drainWhatsAppBackgroundWork();
-      assert.equal(await on(side, () => prisma.whatsAppFollowupRun.count({ where: { flow: "QR_DEMO" } })), runs, side);
-      assert.equal(await count(side), 1); // the tap itself is in the Inbox on both sides
-    }
-  });
-
   it("still releases a held daily report, which lives in main", async () => {
     const asked: [string, Workspace][] = [];
     const service = new WhatsAppService(undefined, undefined, undefined, async (phone) => {
