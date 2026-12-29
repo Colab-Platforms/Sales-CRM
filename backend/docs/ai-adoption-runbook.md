@@ -81,6 +81,7 @@ Sign in as `AI_ADAPTION`, open Users, and press **Change Password** next to the 
 - **STOP** (also `unsubscribe`, `opt out`, or Meta's "Stop promotions" button) stops bulk sends and campaigns to that phone number from both sides. In the main CRM it also blocks order messages and payment links. `START` undoes it. It does not stop a single template sent by hand, or the main CRM's automatic WhatsApp messages.
 - **A STOP outlives the lead.** Delete the lead and import the number again: it is still skipped. Leads deleted before this release are not covered.
 - **A campaign writes to a phone number once**, however many leads have it; the preview says how many were left out.
+- **Sending to every lead:** AI Adoption can select all its leads and send without a filter, up to 5,000 in one send. The main CRM still asks for a filter first.
 - **Digital growth offer:** a tap on "Register to Confirm" or "Book a Free Demo" is answered automatically if AI Adoption's own template list has `registration_confirmation` and `free_demo_confirmation` as approved (press **Sync Meta templates**). If an answer was not sent, the lead's timeline says why.
 - **Reports** is hidden: it counts orders and calls, which AI Adoption does not have.
 

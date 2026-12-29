@@ -110,6 +110,8 @@ New folder `backend/src/modules/workspace/`:
 
 **Bulk sending.** The two sides take turns in one sender, so their combined speed stays within today's limit.
 
+**Sending to every lead.** AI Adoption may send a template to its whole list without a filter (owner's request); the main CRM still requires one.
+
 **One message per phone.** A campaign, like a bulk send, writes to a phone number once, however many leads have it.
 
 **Replies to bulk messages.** In the main CRM, a bulk send moves the chat to "Lead Distributors". On the AI Adoption side it stays in the normal Inbox, the Lead Distributors tab is hidden, and the automatic distributor reply is off. Chats where the customer has replied come first, the newest reply on top (owner's decision, 2026-12-29).

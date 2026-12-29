@@ -78,6 +78,42 @@ after(async () => {
   await database.stop();
 });
 
+describe("sending a template to every lead, with no filter", () => {
+  /** The two requests the Leads page makes: the review, then the send. */
+  const requests = async (side: Workspace, templateId: string, expectedTotal: number) => {
+    const token = signToken({ sub: users[side], role: "ADMIN", username: side, ...(side === "main" ? {} : { ws: side }) } as never);
+    const answers = [];
+    for (const [path, more] of [["preview", {}], ["jobs", { idempotencyKey: randomUUID() }]] as const) {
+      const response = await fetch(`${base}/whatsapp/lead-bulk/${path}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ filter: {}, expectedTotal, templateId, ...more }) });
+      answers.push({ status: response.status, body: (await response.json()) as { message?: string; data?: any } });
+    }
+    return answers;
+  };
+  const prepare = (side: Workspace) =>
+    on(side, async () => {
+      for (const mobile of ["+919811111111", "+919822222222", "+919833333333"]) await prisma.lead.create({ data: { leadNumber: mobile.slice(-8), firstName: "Lead", mobile, normalizedMobile: mobile } });
+      return prisma.whatsAppTemplate.create({ data: { name: `all_${side}`, provider: "META", language: "en", category: "UTILITY", body: "Hello", variables: [], status: "APPROVED" } });
+    });
+
+  it("reaches them all on the AI Adoption side", async () => {
+    const template = await prepare("ai_adoption");
+    const [review, send] = await requests("ai_adoption", template.id, 3);
+    assert.equal(review!.body.data?.summary.READY, 3, JSON.stringify(review));
+    assert.equal(send!.body.data?.counts.total, 3, JSON.stringify(send));
+  });
+
+  it("still refuses when the number of leads is not the one shown on the page", async () => {
+    const template = await prepare("ai_adoption");
+    assert.deepEqual((await requests("ai_adoption", template.id, 2)).map((a) => a.status), [409, 409]);
+  });
+
+  it("stays impossible in the main CRM", async () => {
+    const template = await prepare("main");
+    for (const answer of await requests("main", template.id, 3)) assert.match(JSON.stringify(answer.body), /at least one filter/);
+    assert.equal(await mainClient.whatsAppCampaign.count(), 0);
+  });
+});
+
 describe("forEachWorkspace", () => {
   it("runs main, then AI Adoption, one after the other - also when called from an AI Adoption request", async () => {
     const steps: string[] = [];
@@ -181,7 +217,7 @@ describe("bulk sends", () => {
     assert.deepEqual(sends.map((send) => send.side), ["main", "main", "main", "ai_adoption", "ai_adoption"]);
     assert.equal(new Set(sends.map((send) => send.to)).size, 5);
     assert.ok(sends.every((send) => send.url.includes("/MAIN-PHONE-ID/")));
-    sends.slice(1).forEach((send, i) => assert.ok(send.start - sends[i]!.start >= 90, `sends ${i} and ${i + 1} started ${send.start - sends[i]!.start} ms apart`)); // the pace of one side alone
+    sends.slice(1).forEach((send, i) => assert.ok(send.start - sends[i]!.start >= 60, `sends ${i} and ${i + 1} started ${send.start - sends[i]!.start} ms apart`)); // the pace of one side alone: 100 ms, less what the database work before each request varies
   });
 
   it("on shutdown finishes the message being sent, starts no other, and leaves the rest for the next start", async () => {

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { validateSchema } from "@/utils/validate.js";
+import { isAiAdoption } from "../workspace/workspace.context.js";
 import { MAX_JOB_RECIPIENTS, type LeadBulkCreateInput, type LeadBulkInput } from "./whatsapp.lead-bulk.types.js";
 
 // Mirrors the All Leads list query (lead.validators.ts) so the server can resolve exactly what the page shows - including the AI Agent filters the older id-filter selection does not carry.
@@ -43,8 +44,8 @@ const baseObject = z.object({
 
 const oneSelection = (v: { leadIds?: unknown; filter?: Record<string, unknown> }) => (v.leadIds ? 1 : 0) + (v.filter ? 1 : 0) === 1;
 const selectionMessage = { message: "Send either leadIds or a filter, not both or neither" };
-// Messaging a whole unfiltered list at once is never allowed (same rule as the filter-wide delete).
-const filterNotEmpty = (v: { filter?: Record<string, unknown> }) => !v.filter || Object.keys(v.filter).length > 0;
+// In the main CRM, messaging the whole unfiltered list at once is never allowed (same rule as the filter-wide delete). AI Adoption may: its list exists to be messaged.
+const filterNotEmpty = (v: { filter?: Record<string, unknown> }) => !v.filter || Object.keys(v.filter).length > 0 || isAiAdoption();
 const filterNotEmptyMessage = { message: "Apply at least one filter or search first: messaging every lead at once is not allowed" };
 
 const previewSchema = baseObject.refine(oneSelection, selectionMessage).refine(filterNotEmpty, filterNotEmptyMessage);
