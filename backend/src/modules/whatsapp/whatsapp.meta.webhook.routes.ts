@@ -10,6 +10,8 @@ import { handleWhatsAppWebhook } from "./whatsapp.webhook.handler.js";
 import { processWhatsAppWebhookEvent } from "./whatsapp.webhook.processor.js";
 import { createWhatsAppWebhookStore } from "./whatsapp.webhook.store.js";
 import { startWebhookWorker } from "./whatsapp.webhook.worker.js";
+import { runInWorkspace } from "../workspace/workspace.context.js";
+import { workspaceForInbound, workspaceForStatus } from "../workspace/workspace.whatsapp-router.js";
 
 // Express wiring for the official Meta WhatsApp Cloud API webhook, mounted in server.ts at its own
 // path ("/api/webhooks/whatsapp-cloud") - deliberately NOT under "/api/webhooks/whatsapp/:provider"
@@ -31,8 +33,9 @@ async function process(eventId: string) {
       store,
       provider,
       persist: {
-        message: (m) => service.recordInboundMessage("META", m),
-        status: (s) => service.recordStatusUpdate("META", s),
+        // AI Adoption shares this number: each message and receipt is saved on the side it belongs to. The delivery itself is stored once, in the main CRM.
+        message: async (m) => runInWorkspace(await workspaceForInbound(m), () => service.recordInboundMessage("META", m)),
+        status: async (s) => runInWorkspace(await workspaceForStatus(s), () => service.recordStatusUpdate("META", s)),
       },
     });
   } catch (error) {

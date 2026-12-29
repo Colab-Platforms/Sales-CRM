@@ -1,4 +1,5 @@
 import { jobInterval } from "@/lib/jobInterval.js";
+import { isAiAdoption } from "@modules/workspace/workspace.context.js";
 import { prisma } from "@/lib/prisma.js";
 import type { DbClient } from "@/lib/leadScope.js";
 import { ApiError } from "@/utils/apiError.js";
@@ -36,9 +37,12 @@ export interface WorkerDeps {
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** The first time a bulk template reaches a lead, its (single, existing) conversation is flagged as a distributor conversation. Later sends reuse the same row. */
+/** The first time a bulk template reaches a lead, its (single, existing) conversation is flagged as a distributor conversation. Later sends reuse the same row.
+ *  AI Adoption has no Lead Distributors list: its bulk-sent chats stay in the normal Inbox, so there the conversation is created without the flag. */
 export async function markDistributorConversation(db: DbClient, leadId: string, at: Date): Promise<void> {
-  await db.whatsAppConversation.createMany({ data: [{ leadId, provider: "META", distributorSince: at }], skipDuplicates: true });
+  const distributorSince = isAiAdoption() ? null : at;
+  await db.whatsAppConversation.createMany({ data: [{ leadId, provider: "META", distributorSince }], skipDuplicates: true });
+  if (!distributorSince) return;
   await db.whatsAppConversation.updateMany({ where: { leadId, distributorSince: null }, data: { distributorSince: at } });
 }
 

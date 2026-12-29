@@ -8,6 +8,7 @@
 // or misconfigured (a status endpoint, a webhook receiver, a "send" action a user might click).
 // Problems are reported by variable NAME only, exactly like Shopify's config - a bad value is
 // never echoed back.
+import { isAiAdoption } from "../workspace/workspace.context.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -99,6 +100,7 @@ function resolveGupshup(env: Env): WhatsAppConfigResult {
 
 /** The full picture: configured, or not, and why. Used by the status endpoint. */
 export function resolveWhatsAppConfig(env: Env = process.env): WhatsAppConfigResult {
+  if (isAiAdoption()) return { ok: false, provider: null, problems: ["AI Adoption sends through the Meta connection only"] }; // AiSensy / Gupshup belong to the main CRM
   const provider = (env.WHATSAPP_PROVIDER ?? "").trim().toUpperCase();
   if (!provider) return { ok: false, provider: null, problems: ["WHATSAPP_PROVIDER is not set"] };
   if (provider === "AISENSY") return resolveAiSensy(env);

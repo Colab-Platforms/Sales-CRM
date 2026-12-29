@@ -6,7 +6,7 @@ import { PrismaClient } from "../../../generated/prisma/client.js";
 import { ApiError } from "../../utils/apiError.js";
 import { tagDatabaseErrors } from "../../utils/errorOrigin.js";
 import STATUS_CODES from "../../utils/statusCodes.js";
-import type { Workspace } from "./workspace.context.js";
+import { isAiAdoption, type Workspace } from "./workspace.context.js";
 
 // The local sandbox and the database tests use a plain Postgres on loopback, without a Neon WebSocket proxy. The adapter for it is a dev dependency, so it is only ever loaded there.
 const useLocalPg = process.env.NODE_ENV === "test" && process.env.LPL_LOCAL_DB === "true";
@@ -36,6 +36,9 @@ export function setAiAdoptionClient(client: PrismaClient | null): void {
 }
 
 export const isAiAdoptionEnabled = (): boolean => aiAdoptionClient !== null;
+
+/** For the few settings both sides share, which are saved in the main CRM only (the WhatsApp connection): `db` as it is on the main side, the main database on the AI Adoption side. */
+export const mainDatabase = <T extends object>(db: T): T | PrismaClient => (isAiAdoption() ? mainClient : db);
 
 export function clientFor(workspace: Workspace): PrismaClient {
   if (workspace === "main") return mainClient;
