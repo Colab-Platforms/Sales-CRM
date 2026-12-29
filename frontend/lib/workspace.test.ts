@@ -21,7 +21,7 @@ describe("AI Adoption menu and pages", () => {
     const sections = navForWorkspace(ai, NAV_BY_ROLE.ADMIN);
     const links = sections.flatMap((s) => s.items.flatMap((i) => (i.children ? i.children.map((c) => c.href) : [i.href])));
     assert.deepEqual(links, [
-      "/dashboard", "/dashboard/reports", "/dashboard/users", "/dashboard/groups", "/dashboard/leads", "/dashboard/segments",
+      "/dashboard", "/dashboard/users", "/dashboard/groups", "/dashboard/leads", "/dashboard/segments",
       "/dashboard/whatsapp", "/dashboard/whatsapp/templates", "/dashboard/whatsapp/campaigns", "/dashboard/audit",
     ]);
     for (const section of sections) assert.ok(section.items.length > 0, section.label);
@@ -29,7 +29,7 @@ describe("AI Adoption menu and pages", () => {
 
   it("opens those pages and their sub-pages only", () => {
     for (const path of ["/dashboard", "/dashboard/leads/123", "/dashboard/profile", "/dashboard/whatsapp", "/dashboard/whatsapp/campaigns/new"]) assert.equal(canOpenInWorkspace(ai, path), true, path);
-    for (const path of ["/dashboard/orders", "/dashboard/customers/1", "/dashboard/whatsapp/cloud-config", "/dashboard/whatsapp/automations", "/admin/sales-incentives", "/dashboard/leads-other", "/dashboard/anything-new"]) assert.equal(canOpenInWorkspace(ai, path), false, path);
+    for (const path of ["/dashboard/reports", "/dashboard/orders", "/dashboard/customers/1", "/dashboard/whatsapp/cloud-config", "/dashboard/whatsapp/automations", "/admin/sales-incentives", "/dashboard/leads-other", "/dashboard/anything-new"]) assert.equal(canOpenInWorkspace(ai, path), false, path);
   });
 
   it("changes nothing for the main CRM", () => {

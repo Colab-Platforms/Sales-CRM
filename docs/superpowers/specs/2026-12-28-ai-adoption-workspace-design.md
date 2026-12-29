@@ -79,9 +79,9 @@ New folder `backend/src/modules/workspace/`:
 
 ### 4. What the AI Adoption login sees
 
-**Available:** Dashboard, Users, Groups, Leads (import, export, assign, bulk send), Segments, WhatsApp inbox, archived chats, templates, campaigns, Audit Trail. Reports stays only if every figure comes from AI Adoption's tables.
+**Available:** Dashboard, Users, Groups, Leads (import, export, assign, bulk send), Segments, WhatsApp inbox, archived chats, templates, campaigns, Audit Trail.
 
-**Hidden, and refused by the API:** Orders, Orders Dashboard, Offers, Coupons, Product Weights, Reconciliation, Refunds, Shiprocket, Abandoned Leads, Call Recordings, Performance Matrix, Incentives, Attendance, Sources, Integrations, Virtual Numbers, Tickets, Report Automation, WhatsApp Automations, WhatsApp Config, Google Sheets (LPL) sync, and creating an order from a chat.
+**Hidden, and refused by the API:** Orders, Orders Dashboard, Offers, Coupons, Product Weights, Reconciliation, Refunds, Shiprocket, Abandoned Leads, Call Recordings, Reports (it counts orders and calls, so it would only show zeros; owner's decision, 2026-12-29), Performance Matrix, Incentives, Attendance, Sources, Integrations, Virtual Numbers, Tickets, Report Automation, WhatsApp Automations, WhatsApp Config, Google Sheets (LPL) sync, and creating an order from a chat.
 
 - The API uses an allow-list, so a new module stays closed to AI Adoption until someone opens it.
 - The Shopify, Cashfree, Shiprocket, Fastrr and CallerDesk clients also refuse to run on the AI Adoption side.

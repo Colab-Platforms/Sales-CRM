@@ -10,7 +10,7 @@ import STATUS_CODES from "../../utils/statusCodes.js";
 const ALLOWED: readonly { method?: "GET"; path: RegExp }[] = [
   { method: "GET", path: /^\/dashboard$/ },
   { path: /^\/admin\/./ }, // users and groups
-  { method: "GET", path: /^\/manager\/./ }, // Reports, and the group / salesperson lists; every figure is counted from this side's own tables
+  { method: "GET", path: /^\/manager\/(groups(\/[^/]+)?|salespersons\/mine)$/ }, // not /manager/analytics (Reports): it counts orders and calls, which this side does not have
   { path: /^\/lead\/leads(\/|$)/ }, // not /lead/lpl (Google Sheets)
   { path: /^\/segments(\/|$)/ },
   { method: "GET", path: /^\/customers(\/[^/]+\/(timeline|deactivation-impact))?$/ }, // the lead page's timeline and the Inbox's New Chat / Delete Customer; not /customers/live (Shopify)

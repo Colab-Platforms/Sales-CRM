@@ -81,7 +81,11 @@ Sign in as `AI_ADAPTION`, open Users, and press **Change Password** next to the 
 - **STOP** (also `unsubscribe`, `opt out`, or Meta's "Stop promotions" button) stops bulk sends and campaigns to that phone number from both sides. In the main CRM it also blocks order messages and payment links. `START` undoes it. It does not stop a single template sent by hand, or the main CRM's automatic WhatsApp messages.
 - **A STOP outlives the lead.** Delete the lead and import the number again: it is still skipped. Leads deleted before this release are not covered.
 - **A campaign writes to a phone number once**, however many leads have it; the preview says how many were left out.
-- **Reports** counts orders and calls, which AI Adoption does not have, so it shows zeros.
+- **Reports** is hidden: it counts orders and calls, which AI Adoption does not have.
+
+## Trying it on your own computer
+
+From `backend/`, with Docker running: `npx tsx sandbox/ai-adoption-local.mts`. It starts both sides on a throwaway database with a pretend WhatsApp, and prints the address and the logins. It never uses `.env` and sends no real message. Add `--reset` to start again from empty.
 
 ## Tests
 

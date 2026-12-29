@@ -11,7 +11,6 @@ export const useIsAiAdoption = (): boolean => useAuthStore((s) => isAiAdoptionUs
 /** The pages that side has. Any other page, including one added later, stays hidden until it is listed here (and its requests are allowed in the backend's workspace.access.ts). */
 const PAGES: readonly { path: string; exact?: boolean }[] = [
   { path: "/dashboard", exact: true },
-  { path: "/dashboard/reports" },
   { path: "/dashboard/users" },
   { path: "/dashboard/groups" },
   { path: "/dashboard/leads" },
