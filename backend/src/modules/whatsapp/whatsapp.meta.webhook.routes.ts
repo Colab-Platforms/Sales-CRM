@@ -5,6 +5,7 @@ import { ActivitySource, ActivityType } from "../../../generated/prisma/enums.js
 import WhatsAppService from "./whatsapp.service.js";
 import { resolveMetaWebhookChallenge } from "./whatsapp.hmac.js";
 import { getActiveVerifyToken, getMetaWhatsAppProvider } from "./whatsapp.meta.factory.js";
+import { applyConsentKeyword } from "./whatsapp.opt-out.js";
 import { forwardOne } from "./whatsapp.oms-forward.js";
 import { handleWhatsAppWebhook } from "./whatsapp.webhook.handler.js";
 import { processWhatsAppWebhookEvent } from "./whatsapp.webhook.processor.js";
@@ -34,7 +35,11 @@ async function process(eventId: string) {
       provider,
       persist: {
         // AI Adoption shares this number: each message and receipt is saved on the side it belongs to. The delivery itself is stored once, in the main CRM.
-        message: async (m) => runInWorkspace(await workspaceForInbound(m), () => service.recordInboundMessage("META", m)),
+        // A STOP counts on both sides, whichever one the message is saved on; if recording it fails, the delivery is retried (the saved message is not saved again).
+        message: async (m) => {
+          await runInWorkspace(await workspaceForInbound(m), () => service.recordInboundMessage("META", m));
+          await applyConsentKeyword(m.from, m.text ?? m.interactive?.text, m.timestamp);
+        },
         status: async (s) => runInWorkspace(await workspaceForStatus(s), () => service.recordStatusUpdate("META", s)),
       },
     });

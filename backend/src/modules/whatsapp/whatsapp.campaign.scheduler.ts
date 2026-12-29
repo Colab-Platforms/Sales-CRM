@@ -11,6 +11,7 @@ import { logger } from "@/utils/logger.js";
 import { forEachWorkspace } from "@modules/workspace/workspace.jobs.js";
 import { ActivitySource, ActivityType } from "../../../generated/prisma/enums.js";
 import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
+import { OPTED_OUT_REASON, optedOutLeadIds } from "./whatsapp.opt-out.js";
 import type { WhatsAppProvider } from "./whatsapp.provider.js";
 import { userFacingReason } from "../../utils/publicErrors.js";
 
@@ -54,6 +55,11 @@ export async function claimNextBatch(db: DbClient, campaignId: string, batchSize
 
 async function processRecipient(db: DbClient, messaging: WhatsAppMessagingService, templateId: string, recipient: ClaimedRecipient): Promise<"sent" | "skipped" | "failed"> {
   try {
+    // Asked again right before sending: the customer may have replied STOP since the campaign was launched.
+    if ((await optedOutLeadIds(db, [recipient.leadId])).size > 0) {
+      await db.whatsAppCampaignRecipient.update({ where: { id: recipient.id }, data: { status: "SKIPPED", failureReason: OPTED_OUT_REASON } });
+      return "skipped";
+    }
     const message = await messaging.sendTemplateAsSystem({ leadId: recipient.leadId, templateId, orderId: recipient.orderId ?? undefined });
     await db.whatsAppCampaignRecipient.update({ where: { id: recipient.id }, data: { status: "SENT", whatsAppMessageId: message.id, failureReason: null } });
     return "sent";

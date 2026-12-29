@@ -7,6 +7,7 @@ import { ApiError } from "@/utils/apiError.js";
 import { logger } from "@/utils/logger.js";
 import { userFacingReason } from "../../utils/publicErrors.js";
 import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
+import { OPTED_OUT_REASON, optedOutLeadIds } from "./whatsapp.opt-out.js";
 import { isMarketingCategory, isMarketingLimitCode, marketingBlockedLeadIds, marketingLimitReason } from "./whatsapp.marketing-limit.js";
 
 // The sender for All Leads bulk jobs. Guarantees:
@@ -71,6 +72,11 @@ async function settle(db: DbClient, id: string, data: { status: "SENT" | "SKIPPE
 
 async function sendOne(db: DbClient, messaging: WhatsAppMessagingService, job: { id: string; templateId: string; createdById: string; manualValues: Record<string, string>; marketing: boolean }, rec: Claimed, now: Date): Promise<Outcome> {
   try {
+    // Asked again right before sending: the customer may have replied STOP since the job was created.
+    if ((await optedOutLeadIds(db, [rec.leadId])).size > 0) {
+      await settle(db, rec.id, { status: "SKIPPED", reason: OPTED_OUT_REASON });
+      return "SKIPPED";
+    }
     // Meta refused a marketing message to this person (131049) within the last 24 h: do not ask again, just report it. The rest of the job carries on.
     if (job.marketing && (await marketingBlockedLeadIds(db, [rec.leadId], now)).has(rec.leadId)) {
       await settle(db, rec.id, { status: "SKIPPED", reason: marketingLimitReason("Meta recently refused a marketing message to this number; it is held back and was not sent again") });

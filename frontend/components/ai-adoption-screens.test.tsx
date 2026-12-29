@@ -14,6 +14,7 @@ import { ClickToCallButton } from "./leads/calling";
 import { CallHistoryButton } from "./leads/lead-table";
 import { LeadDetailView } from "./leads/lead-detail-view";
 import { SidebarProvider } from "./ui/sidebar";
+import { WhatsAppCampaignCreateView } from "./whatsapp/campaigns/whatsapp-campaign-create-view";
 import { ConversationContextPanel } from "./whatsapp/inbox/conversation-context-panel";
 import { WhatsAppInboxView } from "./whatsapp/inbox/whatsapp-inbox-view";
 import { attendanceKeys } from "@/lib/api-client/queries/attendance.queries";
@@ -60,6 +61,7 @@ const CASES: [string, (user: CurrentUser) => ReactNode, { hidden: RegExp[]; kept
   ["lead page", () => <LeadDetailView leadId="lead-1" />, { hidden: [/Create Order/, /Customer 360/, /Calls & Feedback/, /Call Asha/], kept: [/Send WhatsApp/, /Open Chat/, /Edit Lead/, /Activity Timeline/, /Assignment Trail/] }],
   ["chat side panel", () => panel, { hidden: [/Create Order/, /Return to AI/, /Conversation Mode/], kept: [/Add Contact/, /Send WhatsApp/, /Delete Chat/, /Delete Customer/, /Test Admin/] }],
   ["templates", () => <WhatsAppTemplatesView />, { hidden: [/Sync from provider/], kept: [/Sync Meta templates/] }],
+  ["new campaign", () => <WhatsAppCampaignCreateView />, { hidden: [/order history/, /payment status/, /shipment status/, /AI Agent/, /action priority/, /Filter by segment/], kept: [/Search customers/, /From/, /Preview audience/] }],
   ["Inbox tabs", () => <WhatsAppInboxView />, { hidden: [/Lead Distributors/], kept: [/Inbox/, /Archived/, /New Chat/] }],
 ];
 

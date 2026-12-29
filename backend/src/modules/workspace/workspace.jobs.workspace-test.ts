@@ -40,6 +40,8 @@ const { requestId } = await import("../../middlewares/requestId.js");
 const { processChunk, resumeInterruptedImports } = await import("../lead/import/import.runner.js");
 const { kickLeadBulk, startLeadBulkScheduler } = await import("../whatsapp/whatsapp.lead-bulk.worker.js");
 const { startCampaignScheduler } = await import("../whatsapp/whatsapp.campaign.scheduler.js");
+const { default: WhatsAppCampaignService } = await import("../whatsapp/whatsapp.campaign.service.js");
+const { default: CustomersService } = await import("../customers/customers.service.js");
 const routes = (await import("../../routes.js")).default;
 
 let ai: PrismaClient;
@@ -214,6 +216,19 @@ describe("bulk sends", () => {
 });
 
 describe("campaigns", () => {
+  it("reach every AI Adoption lead (nobody orders there), and New Chat finds them; on main both stay limited to customers who ordered", async () => {
+    for (const [side, expected] of [["main", ["Ordered"]], ["ai_adoption", ["Imported", "Ordered"]]] as const) {
+      const admin = { id: users[side], role: "ADMIN" as const, username: side };
+      await on(side, async () => {
+        for (const [firstName, more] of [["Imported", {}], ["Ordered", { lifecycleStage: "CUSTOMER" }], ["Deleted", { workingStatus: "DEACTIVATED" }]] as const) await prisma.lead.create({ data: { leadNumber: firstName, firstName, mobile: `98${firstName.length}1111111`, normalizedMobile: `+9198${firstName.length}1111111`, ...more } });
+        const audience = await new WhatsAppCampaignService().resolveAudience(admin, {});
+        assert.deepEqual(audience.matched.map((c) => c.name).sort(), expected, side);
+        const found = await new CustomersService().listCustomers(admin, { page: 1, pageSize: 10, search: "Imported" });
+        assert.equal(found.items.length, side === "main" ? 0 : 1, side);
+      });
+    }
+  });
+
   it("a scheduled AI Adoption campaign starts, sends through the main CRM's Meta number and completes on its side", async () => {
     const { id } = await addJob("ai_adoption", 2, { kind: "CAMPAIGN", status: "SCHEDULED", scheduledAt: new Date(Date.now() - 1000) });
     const scheduler = startCampaignScheduler();

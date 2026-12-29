@@ -21,6 +21,7 @@ import type {
   ListCampaignsQuery,
   UpdateCampaignInput,
 } from "./whatsapp.campaign.types.js";
+import { optedOutLeadIds } from "./whatsapp.opt-out.js";
 
 // E7.7 Campaign & Bulk Messaging.
 //
@@ -78,16 +79,7 @@ class WhatsAppCampaignService {
     // regardless of any other filter - this is a compliance requirement, not a segmentation choice, so it is
     // enforced here rather than left to whoever builds a filter. UNKNOWN/OPTED_IN/no-row-at-all all still match -
     // only an explicit opt-out excludes.
-    const optedOut = withMobile.length
-      ? new Set(
-          (
-            await this.db.communicationPreference.findMany({
-              where: { leadId: { in: withMobile.map((c) => c.leadId) }, channel: "WHATSAPP", status: "OPTED_OUT" },
-              select: { leadId: true },
-            })
-          ).map((p) => p.leadId),
-        )
-      : new Set<string>();
+    const optedOut = await optedOutLeadIds(this.db, withMobile.map((c) => c.leadId));
     const matched = withMobile.filter((c) => !optedOut.has(c.leadId));
 
     return { matched, excludedNoMobile: all.length - withMobile.length, excludedOptedOut: optedOut.size };
