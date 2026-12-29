@@ -94,13 +94,20 @@ describe("switching AI Adoption on", () => {
     assert.doesNotMatch(output, /s3cretvalue/);
   });
 
-  it("switches itself on once the problem is gone", async (t) => {
+  it("switches itself on once the problem is gone, and then starts what the server start had to leave out, once", async (t) => {
     await migration("public", "20990101000000_new");
-    await printed(t, () => startAiAdoption({ AI_ADOPTION_DATABASE_URL: database.aiUrl }, { retryMs: 50 }));
+    const lateStarts: boolean[] = [];
+    const onLateStart = () => void lateStarts.push(isAiAdoptionEnabled());
+    await printed(t, () => startAiAdoption({ AI_ADOPTION_DATABASE_URL: database.aiUrl }, { retryMs: 50, onLateStart }));
     assert.equal(isAiAdoptionEnabled(), false);
     await migration("ai_adoption", "20990101000000_new");
     for (let i = 0; i < 100 && !isAiAdoptionEnabled(); i++) await new Promise((done) => setTimeout(done, 50));
     assert.equal(isAiAdoptionEnabled(), true);
+    await new Promise((done) => setTimeout(done, 150));
+    assert.deepEqual(lateStarts, [true]);
+
+    await printed(t, () => startAiAdoption({ AI_ADOPTION_DATABASE_URL: database.aiUrl }, { onLateStart })); // ready at once: the server start does it itself
+    assert.deepEqual(lateStarts, [true]);
   });
 });
 

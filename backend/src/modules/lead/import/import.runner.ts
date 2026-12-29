@@ -8,6 +8,7 @@ import { readCustomer, rowProblem, type ColumnMapping, type ParsedCustomer } fro
 import { bucketToday } from "@/lib/leadBucket.js";
 import { loadImportTelecallers } from "./import.assignees.js";
 import { buildTelecallerIndex, readRowExtras, type TelecallerIndex, type TelecallerRef } from "./import.status.js";
+import { forEachWorkspace } from "../../workspace/workspace.jobs.js";
 
 // BACKGROUND PROCESSING OF A STAGED FILE IMPORT. EVERY valid row becomes its own NEW lead: a phone number or email that already exists in the CRM, or repeats in the file, is NOT a reason to update, merge or skip anything.
 // The upload request only stages the rows; this runs afterwards, in small committed chunks:
@@ -225,8 +226,13 @@ export function enqueueImport(batchId: string): void {
   void runImport(batchId);
 }
 
-/** After a restart: batches left PROCESSING continue from their remaining rows. */
+/** After a restart: batches left PROCESSING continue from their remaining rows, each on its own side. */
 export async function resumeInterruptedImports(): Promise<number> {
+  const counts = await forEachWorkspace("Resuming interrupted lead imports", resumeImportsOfThisSide);
+  return (counts.main ?? 0) + (counts.ai_adoption ?? 0);
+}
+
+export async function resumeImportsOfThisSide(): Promise<number> {
   const stuck = await prisma.leadImportBatch.findMany({ where: { status: ImportBatchStatus.PROCESSING }, select: { id: true } });
   for (const b of stuck) enqueueImport(b.id);
   return stuck.length;

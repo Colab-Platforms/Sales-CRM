@@ -23,7 +23,7 @@ import { startOmsForwardWorker } from "./modules/whatsapp/whatsapp.oms-forward.j
 import legalRoutes from "./modules/legal/legal.routes.js";
 import { agencyJsonErrorHandler, createAgencyRoutes } from "./modules/agency/agency.routes.js";
 import { createHrmsRouter } from "./modules/hrms/hrms.routes.js";
-import { resumeInterruptedImports } from "./modules/lead/import/import.runner.js";
+import { resumeImportsOfThisSide, resumeInterruptedImports } from "./modules/lead/import/import.runner.js";
 import { webhookPath } from "./modules/lead/lpl/lpl.google.js";
 import { googleLplWebhook } from "./modules/lead/lpl/lpl.routes.js";
 import { startLplSync } from "./modules/lead/lpl/lpl.sync.js";
@@ -41,6 +41,7 @@ import { assertSandboxProcess } from "./modules/cashfree/cashfree.sandbox-guard.
 import { installGracefulShutdown } from "./lib/gracefulShutdown.js";
 import { drainWhatsAppBackgroundWork } from "./modules/whatsapp/whatsapp.service.js";
 import { startAiAdoption } from "./modules/workspace/workspace.startup.js";
+import { runInWorkspace } from "./modules/workspace/workspace.context.js";
 
 // A Cashfree SANDBOX test run (CRM_SANDBOX_MODE=true) refuses to start when it could reach production; any other process is unaffected.
 assertSandboxProcess();
@@ -103,7 +104,12 @@ app.use(notFoundHandler);
 app.use(errorHandler);
 
 // The AI Adoption side (its own tables, same code). Nothing happens unless AI_ADOPTION_DATABASE_URL is set, and a problem there never stops the main CRM.
-await startAiAdoption();
+await startAiAdoption(process.env, {
+  onLateStart: () => {
+    if (process.env.DISABLE_BACKGROUND_JOBS === "true") return;
+    runInWorkspace("ai_adoption", resumeImportsOfThisSide).catch((error) => console.error("[lead-import] could not resume AI Adoption's interrupted imports:", error instanceof Error ? error.message : error));
+  },
+});
 
 const PORT = process.env.PORT || 5000;
 const server = app.listen(PORT, () => {

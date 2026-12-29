@@ -29,16 +29,20 @@ export async function checkAiAdoption(main: PrismaClient, ai: PrismaClient): Pro
 
 let retry: NodeJS.Timeout | undefined;
 
-/** Never throws. */
-export async function startAiAdoption(env: NodeJS.ProcessEnv = process.env, options: { retryMs?: number } = {}): Promise<void> {
+/** Never throws. `onLateStart` runs when the side comes on at a later try, for the start-up work that had to leave it out. */
+export async function startAiAdoption(env: NodeJS.ProcessEnv = process.env, options: { retryMs?: number; onLateStart?: () => void } = {}, isRetry = false): Promise<void> {
   clearTimeout(retry);
   const url = env.AI_ADOPTION_DATABASE_URL?.trim();
   if (!url) return setAiAdoptionClient(null);
 
   const reason = await tryToConnect(url);
-  if (reason === null) return logger.info("AI Adoption: ready");
+  if (reason === null) {
+    logger.info("AI Adoption: ready");
+    if (isRetry) options.onLateStart?.();
+    return;
+  }
   logger.error(`AI Adoption: OFF - ${reason}. The main CRM is not affected. Trying again shortly.`);
-  retry = setTimeout(() => void startAiAdoption(env, options), options.retryMs ?? RETRY_MS);
+  retry = setTimeout(() => void startAiAdoption(env, options, true), options.retryMs ?? RETRY_MS);
   retry.unref();
 }
 

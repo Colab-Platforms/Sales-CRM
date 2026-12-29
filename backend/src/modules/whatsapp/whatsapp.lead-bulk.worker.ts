@@ -1,5 +1,6 @@
 import { jobInterval } from "@/lib/jobInterval.js";
 import { isAiAdoption } from "@modules/workspace/workspace.context.js";
+import { forEachWorkspace } from "@modules/workspace/workspace.jobs.js";
 import { prisma } from "@/lib/prisma.js";
 import type { DbClient } from "@/lib/leadScope.js";
 import { ApiError } from "@/utils/apiError.js";
@@ -15,6 +16,7 @@ import { isMarketingCategory, isMarketingLimitCode, marketingBlockedLeadIds, mar
 //  - THROTTLE-AWARE: only a definite "rate limited" refusal is retried, after an exponential pause for the whole job. Any other failure is final for that recipient (a timeout / 5xx may have been
 //    accepted by Meta, so it is not repeated: a duplicate message to a customer is worse than one reported failure).
 //  - ISOLATED: one recipient's failure never stops the rest.
+//  - ONE SENDER FOR BOTH SIDES: AI Adoption sends from the same number, so the scheduler gives the two sides turns (at most SLICE_BUDGET_MS each) instead of running them side by side.
 
 export const SEND_INTERVAL_MS = 100;
 export const SLICE_BUDGET_MS = 20_000;
@@ -249,6 +251,7 @@ const SWEEP_MS = 60_000;
 
 export function startLeadBulkScheduler(): LeadBulkSchedulerHandle {
   let running = false;
+  let kicked = false; // a job was created while a sweep was running: its side may already have had its turn
   let timer: NodeJS.Timeout | null = null;
   let stopped = false;
 
@@ -262,21 +265,24 @@ export function startLeadBulkScheduler(): LeadBulkSchedulerHandle {
   const tick = async (): Promise<void> => {
     if (running || stopped) return;
     running = true;
-    try {
+    kicked = false;
+    const sides = Object.values(await forEachWorkspace("WhatsApp bulk sweep", async () => {
       const r = await tickLeadBulk();
       if (r.sent || r.skipped || r.failed || r.throttled || r.completed || r.recovered) logger.info(`WhatsApp bulk sweep: sent ${r.sent}, skipped ${r.skipped}, failed ${r.failed}, throttled ${r.throttled}, completed ${r.completed}, recovered ${r.recovered}`);
-      if (r.more) schedule(200);
-      else if (r.resumeAt) schedule(Math.max(1000, r.resumeAt.getTime() - Date.now() + 250));
-    } catch (error) {
-      logger.error("WhatsApp bulk sweep failed", error);
-    } finally {
-      running = false;
-    }
+      return r;
+    }));
+    running = false;
+    const resumeTimes = sides.flatMap((r) => (r.resumeAt ? [r.resumeAt.getTime()] : []));
+    if (kicked || sides.some((r) => r.more)) schedule(200);
+    else if (resumeTimes.length > 0) schedule(Math.max(1000, Math.min(...resumeTimes) - Date.now() + 250));
   };
 
   const sweep = jobInterval(() => void tick(), SWEEP_MS); // resumes interrupted jobs after a restart; goes quiet at night like the other sweeps
   sweep.unref();
-  activeKick = () => schedule(0);
+  activeKick = () => {
+    kicked = true;
+    schedule(0);
+  };
   schedule(5000); // pick up jobs a restart interrupted
   return {
     tick,

@@ -8,6 +8,7 @@ import { prisma } from "@/lib/prisma.js";
 import type { DbClient } from "@/lib/leadScope.js";
 import { ApiError } from "@/utils/apiError.js";
 import { logger } from "@/utils/logger.js";
+import { forEachWorkspace } from "@modules/workspace/workspace.jobs.js";
 import { ActivitySource, ActivityType } from "../../../generated/prisma/enums.js";
 import WhatsAppMessagingService from "./whatsapp.messaging.service.js";
 import type { WhatsAppProvider } from "./whatsapp.provider.js";
@@ -153,16 +154,13 @@ export function startCampaignScheduler(intervalMs = DEFAULT_INTERVAL_MS): Schedu
   const tick = async (): Promise<void> => {
     if (running) return;
     running = true;
-    try {
+    await forEachWorkspace("WhatsApp campaign sweep", async () => {
       const result = await tickCampaigns();
       if (result.started || result.processed || result.completed) {
         logger.info(`WhatsApp campaign sweep: started ${result.started}, processed ${result.processed}, completed ${result.completed}`);
       }
-    } catch (error) {
-      logger.error("WhatsApp campaign sweep failed", error);
-    } finally {
-      running = false;
-    }
+    });
+    running = false;
   };
 
   const timer = jobInterval(() => void tick(), intervalMs);
