@@ -1,6 +1,7 @@
 // Shiprocket connection settings, read from the backend environment only. Nothing here is ever sent to the frontend.
 //
 // Use an API user created in the Shiprocket panel (API > Configure > Create API user), not the main account login.
+import { assertMainWorkspace } from "../workspace/workspace.context.js";
 
 export const DEFAULT_API_URL = "https://apiv2.shiprocket.in/v1/external";
 
@@ -33,6 +34,7 @@ function hide(config: object, key: string, value: string) {
 
 // Problems are reported by variable NAME and rule only; a rejected value is never echoed.
 export function loadShiprocketConfig(env: Env = process.env): ShiprocketConfig {
+  assertMainWorkspace("Shiprocket", ShiprocketConfigError);
   if (!flag(env)) throw new ShiprocketConfigError("Shiprocket is not enabled (SHIPROCKET_ENABLED is not true)");
   const problems: string[] = [];
 

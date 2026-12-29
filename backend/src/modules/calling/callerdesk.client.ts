@@ -2,6 +2,7 @@ import { ApiError } from "@/utils/apiError.js";
 import STATUS_CODES from "@/utils/statusCodes.js";
 import { logger } from "@/utils/logger.js";
 import { publicMessage } from "../../utils/publicErrors.js";
+import { isAiAdoption } from "../workspace/workspace.context.js";
 
 // CallerDesk click_to_call_v2 — confirmed from account dashboard sample code.
 // GET https://app.callerdesk.io/api/click_to_call_v2
@@ -49,6 +50,7 @@ interface TriggerClickToCallResult {
 }
 
 export async function triggerClickToCall(input: TriggerClickToCallInput): Promise<TriggerClickToCallResult> {
+  if (isAiAdoption()) throw new ApiError("CallerDesk is not available in AI Adoption", STATUS_CODES.FORBIDDEN);
   if (!CALLERDESK_AUTH_CODE) {
     throw new ApiError(publicMessage("CallerDesk is not configured"), STATUS_CODES.SERVER_ERROR);
   }

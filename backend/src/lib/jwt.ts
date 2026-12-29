@@ -7,6 +7,8 @@ export interface JwtPayload {
   sub: string;
   role: Role;
   username: string;
+  /** The side of the CRM this login belongs to. Left out for the main CRM. */
+  ws?: "ai_adoption";
 }
 
 function getSecret(): string {

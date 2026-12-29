@@ -13,3 +13,8 @@ export const isAiAdoption = (): boolean => currentWorkspace() === "ai_adoption";
 
 /** Runs `work` (and everything it awaits or schedules) on the given side. */
 export const runInWorkspace = <T>(workspace: Workspace, work: () => T): T => storage.run(workspace, work);
+
+/** First line of every outside service that belongs to the main CRM only (Shopify, Cashfree, Shiprocket, Fastrr, CallerDesk). `ErrorType` is that service's own "not configured" error, so callers handle it as such. */
+export function assertMainWorkspace(service: string, ErrorType: new (message: string) => Error = Error): void {
+  if (isAiAdoption()) throw new ErrorType(`${service} is not available in AI Adoption`);
+}

@@ -1,6 +1,7 @@
 // Config for the Fastrr (Shiprocket Checkout) REPORTING API - the endpoint the Fastrr dashboard's "Abandoned Carts" page reads. Separate from fastrr.config.ts (promotion API) and from
 // shiprocket.config.ts (shipping API): this product has its own host and its own two credential headers. Credentials come ONLY from the environment, never from a request, and are
 // stored non-enumerable so they cannot be serialised into a log line or an API response by accident.
+import { assertMainWorkspace } from "../workspace/workspace.context.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -29,6 +30,7 @@ const HEADER_VALUE = /^[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?$/;
 
 /** Required: FASTRR_REPORTING_AUTH_TOKEN and FASTRR_REPORTING_AUTH_INFO. Optional: FASTRR_REPORTING_BASE_URL (default https://reporting.pickrr.com). */
 export function loadFastrrRecoveryConfig(env: Env = process.env): FastrrRecoveryConfig {
+  assertMainWorkspace("Fastrr", FastrrRecoveryConfigError);
   const baseUrl = (env.FASTRR_REPORTING_BASE_URL ?? "").trim().replace(/\/+$/, "") || DEFAULT_REPORTING_BASE_URL;
   const authToken = (env.FASTRR_REPORTING_AUTH_TOKEN ?? "").trim();
   const authInfo = (env.FASTRR_REPORTING_AUTH_INFO ?? "").trim();

@@ -2,6 +2,7 @@
 // shipping API (apiv2.shiprocket.in, email/password login); this is the Checkout product's own API with its own base URL
 // and credential. Neither value has a default - the base URL and token come only from the environment, so nothing is guessed
 // and credentials can only ever be sent to a host the operator configured.
+import { assertMainWorkspace } from "../workspace/workspace.context.js";
 
 type Env = Record<string, string | undefined>;
 
@@ -20,6 +21,7 @@ export interface FastrrConfig {
 
 /** Required: FASTRR_API_BASE_URL (https URL given by Fastrr) and FASTRR_API_TOKEN (the seller's Bearer JWT / API key). */
 export function loadFastrrConfig(env: Env = process.env): FastrrConfig {
+  assertMainWorkspace("Fastrr", FastrrConfigError);
   const baseUrl = (env.FASTRR_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
   const token = (env.FASTRR_API_TOKEN ?? "").trim();
   const problems: string[] = [];

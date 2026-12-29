@@ -8,6 +8,8 @@ import type { LoginBody } from "./auth.types.js";
 import { blockedModulesFor } from "@/lib/userModuleAccess.js";
 import { generateRefreshToken, hashRefreshToken, refreshTtlMs, ROTATION_GRACE_MS } from "@/lib/refreshToken.js";
 import { randomUUID } from "node:crypto";
+import { currentWorkspace, runInWorkspace } from "@modules/workspace/workspace.context.js";
+import { assertSessionSideAvailable, decodeRefreshToken, encodeRefreshToken, workspaceClaim, workspaceOfUsername } from "@modules/workspace/workspace.users.js";
 
 export interface IssuedSession {
   user: PublicUser;
@@ -21,7 +23,7 @@ function toPublicUser(user: { id: string; name: string; username: string; role: 
   return { id: user.id, name: user.name, username: user.username, role: user.role, status: user.status, blockedModules: blockedModulesFor(user) };
 }
 
-type PublicUser = ReturnType<typeof toPublicUser> & { sectionAccess: string[] };
+type PublicUser = ReturnType<typeof toPublicUser> & { sectionAccess: string[]; workspace?: "ai_adoption" };
 
 /**
  * The signed-in user as the app sees them. sectionAccess = the extra Admin Panel sections a telecaller was granted (Team Lead access), so the app can show them; the server enforces them on
@@ -30,11 +32,16 @@ type PublicUser = ReturnType<typeof toPublicUser> & { sectionAccess: string[] };
 async function publicUser(user: { id: string; name: string; username: string; role: string; status: string }): Promise<PublicUser> {
   const sectionAccess =
     user.role === Role.SALESPERSON ? (await prisma.userSectionAccess.findMany({ where: { userId: user.id }, select: { section: true }, orderBy: { section: "asc" } })).map((r) => r.section) : [];
-  return { ...toPublicUser(user), sectionAccess };
+  return { ...toPublicUser(user), sectionAccess, ...workspaceClaim("workspace") };
 }
 
 class AuthService {
+  /** One login page for both sides of the CRM (modules/workspace): the username decides which one, and the session stays there. */
   async login(data: LoginBody, userAgent?: string): Promise<IssuedSession> {
+    return runInWorkspace(await workspaceOfUsername(data.username), () => this.loginHere(data, userAgent));
+  }
+
+  private async loginHere(data: LoginBody, userAgent?: string): Promise<IssuedSession> {
     const user = await prisma.user.findUnique({ where: { username: data.username } });
 
     if (!user || !user.passwordHash) {
@@ -50,7 +57,7 @@ class AuthService {
       throw new ApiError("Invalid username or password", STATUS_CODES.UNAUTHORIZED);
     }
 
-    const accessToken = signToken({ sub: user.id, role: user.role, username: user.username });
+    const accessToken = signToken({ sub: user.id, role: user.role, username: user.username, ...workspaceClaim("ws") });
 
     await prisma.user.update({
       where: { id: user.id },
@@ -69,7 +76,7 @@ class AuthService {
     await prisma.refreshToken.create({
       data: { userId, familyId, tokenHash: hash, expiresAt: new Date(Date.now() + refreshTtlMs()), userAgent: userAgent?.slice(0, 255) },
     });
-    return token;
+    return encodeRefreshToken(currentWorkspace(), token);
   }
 
   /**
@@ -77,6 +84,12 @@ class AuthService {
    * Showing a dead token again outside the race grace means it was copied: the whole login (family) is revoked.
    */
   async refreshSession(rawToken: string, userAgent?: string): Promise<IssuedSession> {
+    const { workspace, token } = decodeRefreshToken(rawToken);
+    assertSessionSideAvailable(workspace);
+    return runInWorkspace(workspace, () => this.refreshHere(token, userAgent));
+  }
+
+  private async refreshHere(rawToken: string, userAgent?: string): Promise<IssuedSession> {
     const reject = (message = "Session expired. Please sign in again.") => new ApiError(message, STATUS_CODES.UNAUTHORIZED);
     const row = await prisma.refreshToken.findUnique({ where: { tokenHash: hashRefreshToken(rawToken) }, include: { user: true } });
     if (!row) throw reject();
@@ -90,7 +103,7 @@ class AuthService {
     }
     if (row.expiresAt <= now) throw reject();
 
-    const accessToken = signToken({ sub: row.user.id, role: row.user.role, username: row.user.username });
+    const accessToken = signToken({ sub: row.user.id, role: row.user.role, username: row.user.username, ...workspaceClaim("ws") });
 
     // Lost a race (or already rotated): inside the grace it's a parallel tab, so hand out an access token only and leave the
     // browser's newer cookie alone. Outside it, treat as theft.
@@ -113,8 +126,11 @@ class AuthService {
   /** Ends this login on the server: the refresh cookie (and any copy of it) stops working. Unknown tokens are ignored. */
   async logout(rawToken: string | null): Promise<void> {
     if (!rawToken) return;
-    const row = await prisma.refreshToken.findUnique({ where: { tokenHash: hashRefreshToken(rawToken) }, select: { familyId: true } });
-    if (row) await prisma.refreshToken.updateMany({ where: { familyId: row.familyId, revokedAt: null }, data: { revokedAt: new Date() } });
+    const { workspace, token } = decodeRefreshToken(rawToken);
+    await runInWorkspace(workspace, async () => {
+      const row = await prisma.refreshToken.findUnique({ where: { tokenHash: hashRefreshToken(token) }, select: { familyId: true } });
+      if (row) await prisma.refreshToken.updateMany({ where: { familyId: row.familyId, revokedAt: null }, data: { revokedAt: new Date() } });
+    });
   }
 
   async getCurrentUser(userId: string) {

@@ -18,6 +18,7 @@ import type {
   AddSalespersonBody,
   AddExistingMemberBody,
 } from "./admin.types.js";
+import { assertUsernameFreeOnOtherSide } from "@modules/workspace/workspace.users.js";
 
 function toPublicUser(user: { id: string; name: string; username: string; phone: string | null; role: string; status: string }) {
   return { id: user.id, name: user.name, username: user.username, phone: user.phone, role: user.role, status: user.status };
@@ -31,6 +32,7 @@ async function usernameChange(id: string, requested: string | undefined, current
   if (requested === undefined || requested === current) return undefined;
   const taken = await prisma.user.findFirst({ where: { username: requested, id: { not: id } }, select: { id: true } });
   if (taken) throw new ApiError("Username already in use", STATUS_CODES.CONFLICT);
+  await assertUsernameFreeOnOtherSide(requested);
   return requested;
 }
 
@@ -42,6 +44,7 @@ class AdminService {
     if (existing) {
       throw new ApiError("Username already in use", STATUS_CODES.CONFLICT);
     }
+    await assertUsernameFreeOnOtherSide(data.username);
 
     const passwordHash = await hashPassword(data.password);
 
@@ -193,6 +196,7 @@ class AdminService {
     if (existing) {
       throw new ApiError("Username already in use", STATUS_CODES.CONFLICT);
     }
+    await assertUsernameFreeOnOtherSide(data.username);
 
     const passwordHash = await hashPassword(data.password);
 
@@ -289,6 +293,7 @@ class AdminService {
     if (existing) {
       throw new ApiError("Username already in use", STATUS_CODES.CONFLICT);
     }
+    await assertUsernameFreeOnOtherSide(data.username);
 
     const passwordHash = await hashPassword(data.password);
 
@@ -317,6 +322,7 @@ class AdminService {
       if (clash.email === data.email) throw new ApiError("Email already in use", STATUS_CODES.CONFLICT);
       throw new ApiError("Mobile number already in use", STATUS_CODES.CONFLICT);
     }
+    await assertUsernameFreeOnOtherSide(data.username);
 
     const passwordHash = await hashPassword(data.password);
 
@@ -373,6 +379,7 @@ class AdminService {
   async createRecruiter(creatorId: string, data: CreateRecruiterBody) {
     const existing = await prisma.user.findUnique({ where: { username: data.username } });
     if (existing) throw new ApiError("Username already in use", STATUS_CODES.CONFLICT);
+    await assertUsernameFreeOnOtherSide(data.username);
 
     const passwordHash = await hashPassword(data.password);
     const recruiter = await prisma.user.create({
@@ -513,6 +520,7 @@ class AdminService {
     if (existing) {
       throw new ApiError("Username already in use", STATUS_CODES.CONFLICT);
     }
+    await assertUsernameFreeOnOtherSide(data.username);
 
     const passwordHash = await hashPassword(data.password);
 
