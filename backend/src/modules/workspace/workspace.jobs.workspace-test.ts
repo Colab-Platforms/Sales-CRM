@@ -184,6 +184,22 @@ describe("bulk sends", () => {
     sends.slice(1).forEach((send, i) => assert.ok(send.start - sends[i]!.start >= 90, `sends ${i} and ${i + 1} started ${send.start - sends[i]!.start} ms apart`)); // the pace of one side alone
   });
 
+  it("on shutdown finishes the message being sent, starts no other, and leaves the rest for the next start", async () => {
+    const { id } = await addJob("ai_adoption", 3, { kind: "LEAD_BULK", status: "RUNNING" });
+    const scheduler = startLeadBulkScheduler();
+    let drained: Promise<void> | undefined;
+    duringSend = async () => void (drained ??= scheduler.drain());
+    await scheduler.tick();
+    await drained;
+    assert.deepEqual((await state("ai_adoption", id)).recipients.sort(), ["PENDING", "PENDING", "SENT"]);
+    duringSend = async () => {};
+    const next = startLeadBulkScheduler();
+    await next.tick();
+    next.stop();
+    assert.deepEqual(await state("ai_adoption", id), done(3));
+    assert.equal(sends.length, 3);
+  });
+
   it("a message saved just before a restart is settled on its side, not sent again", async () => {
     const { id, template, recipients } = await addJob("ai_adoption", 1, { kind: "LEAD_BULK", status: "RUNNING" });
     const attemptedAt = new Date(Date.now() - 5 * 60_000);
@@ -216,6 +232,17 @@ describe("bulk sends", () => {
 });
 
 describe("campaigns", () => {
+  it("write to a phone number once, however many leads have it", async () => {
+    for (const side of SIDES) {
+      const admin = { id: users[side], role: "ADMIN" as const, username: side };
+      await on(side, async () => {
+        for (const [i, mobile] of ["+919811111111", "9811111111", "+919822222222"].entries()) await prisma.lead.create({ data: { leadNumber: `D${i}`, firstName: `D${i}`, mobile, normalizedMobile: mobile, lifecycleStage: "CUSTOMER" } });
+        const preview = await new WhatsAppCampaignService().previewAudience(admin, {});
+        assert.deepEqual([preview.count, preview.excludedDuplicatePhone], [2, 1], side);
+      });
+    }
+  });
+
   it("reach every AI Adoption lead (nobody orders there), and New Chat finds them; on main both stay limited to customers who ordered", async () => {
     for (const [side, expected] of [["main", ["Ordered"]], ["ai_adoption", ["Imported", "Ordered"]]] as const) {
       const admin = { id: users[side], role: "ADMIN" as const, username: side };

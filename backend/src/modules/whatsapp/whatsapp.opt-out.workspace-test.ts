@@ -32,6 +32,7 @@ const { createDatabaseClient, mainClient, setAiAdoptionClient } = await import("
 const { prisma } = await import("../../lib/prisma.js");
 const { encryptJson } = await import("../../utils/crypto.js");
 const { applyConsentKeyword, optedOutLeadIds } = await import("./whatsapp.opt-out.js");
+const { default: LeadService } = await import("../lead/lead.service.js");
 const { default: WhatsAppLeadBulkService } = await import("./whatsapp.lead-bulk.service.js");
 const { default: WhatsAppBulkSendService } = await import("./whatsapp.bulk-send.service.js");
 const { default: WhatsAppCampaignService } = await import("./whatsapp.campaign.service.js");
@@ -60,7 +61,7 @@ before(async () => {
 beforeEach(async () => {
   setAiAdoptionClient(ai);
   sentTo.length = 0;
-  await query(database.adminUrl, ["public", "ai_adoption"].map((s) => `TRUNCATE ${s}.leads, ${s}.sources, ${s}.whatsapp_messages, ${s}.whatsapp_campaigns, ${s}.whatsapp_templates, ${s}.webhook_events CASCADE`).join(";"));
+  await query(database.adminUrl, ["public", "ai_adoption"].map((s) => `TRUNCATE ${s}.leads, ${s}.sources, ${s}.whatsapp_messages, ${s}.whatsapp_campaigns, ${s}.whatsapp_templates, ${s}.webhook_events, ${s}.whatsapp_opt_outs CASCADE`).join(";"));
 });
 after(async () => {
   globalThis.fetch = realFetch;
@@ -192,6 +193,44 @@ describe("after a STOP no bulk message goes to that phone", () => {
       });
     }
   }
+
+  it("deleting the lead does not forget it: the same number imported again, on either side, is still left out until START", async () => {
+    for (const side of SIDES) {
+      const lead = await addLead(side);
+      await applyConsentKeyword(FROM, "STOP", at(0));
+      await on(side, () => new LeadService().deleteLead(admins[side] as never, lead.id));
+      assert.equal((await on(side, () => prisma.lead.count())), 0);
+      const again = { main: await addLead("main", "9876543210"), ai_adoption: await addLead("ai_adoption") };
+      for (const s of SIDES) assert.deepEqual([...(await on(s, () => optedOutLeadIds(prisma, [again[s].id])))], [again[s].id], `deleted on ${side}, seen from ${s}`);
+      await applyConsentKeyword(FROM, "START", at(5));
+      for (const s of SIDES) assert.equal((await on(s, () => optedOutLeadIds(prisma, [again[s].id]))).size, 0);
+      for (const s of SIDES) await on(s, () => prisma.lead.deleteMany());
+    }
+  });
+
+  it("counts from a number that is on no list: added later, it is left out until START", async () => {
+    await applyConsentKeyword(FROM, "STOP", at(0));
+    const later = { main: await addLead("main"), ai_adoption: await addLead("ai_adoption") };
+    for (const s of SIDES) assert.deepEqual([...(await on(s, () => optedOutLeadIds(prisma, [later[s].id])))], [later[s].id], s);
+    await applyConsentKeyword(FROM, "START", at(5));
+    for (const s of SIDES) assert.equal((await on(s, () => optedOutLeadIds(prisma, [later[s].id]))).size, 0, s);
+  });
+
+  it("main keeps sending while the AI Adoption database cannot answer, and still obeys its own STOPs", async () => {
+    const stopped = await addLead("main");
+    const other = await addLead("main", OTHER);
+    const template = await addTemplate("main");
+    const unreachable = createDatabaseClient("postgresql://x:y@127.0.0.1:1/none", { schema: "ai_adoption" });
+    setAiAdoptionClient(unreachable);
+    await assert.rejects(applyConsentKeyword(FROM, "STOP", at(0), 1)); // tried again later...
+    await applyConsentKeyword(FROM, "STOP", at(0), 3); // ...but not for ever
+    const job = await mainClient.whatsAppCampaign.create({ data: { name: "job", kind: "LEAD_BULK", status: "RUNNING", templateId: template.id, createdById: admins.main.id, filters: {}, config: { manualValues: {} }, recipientCount: 2, recipients: { create: [{ leadId: stopped.id }, { leadId: other.id }] } } });
+    const preview = await new WhatsAppLeadBulkService().preview(admins.main, { leadIds: [stopped.id, other.id], templateId: template.id });
+    assert.deepEqual([preview.summary.OPTED_OUT, preview.summary.READY], [1, 1]);
+    await tickLeadBulk();
+    assert.deepEqual((await mainClient.whatsAppCampaignRecipient.findMany({ where: { campaignId: job.id }, orderBy: { status: "asc" } })).map((r) => r.status).sort(), ["SENT", "SKIPPED"]);
+    await unreachable.$disconnect();
+  });
 
   it("a lead without a phone is judged by its own opt-out only", async () => {
     const [a, b] = await on("main", () => Promise.all([1, 2].map((n) => prisma.lead.create({ data: { leadNumber: `N-${n}`, firstName: "No phone" } }))));

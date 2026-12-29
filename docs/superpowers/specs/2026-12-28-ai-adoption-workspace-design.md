@@ -1,6 +1,6 @@
 # AI Adoption workspace: design
 
-Status: approved by the owner on 2026-12-29.
+Status: approved by the owner on 2026-12-29 and built. Setup and daily use: `backend/docs/ai-adoption-runbook.md`.
 
 ## Intent
 
@@ -21,7 +21,6 @@ AI Adoption is a separate project that will use this CRM to send bulk WhatsApp m
 - Moving a chat from one side to the other.
 - A screen that shows both sides together.
 - Orders, payments, shipping, calling, attendance or recruitment for AI Adoption.
-- Automatic handling of STOP replies (see Risks).
 
 ## Approaches considered
 
@@ -40,7 +39,7 @@ Run on a throwaway in-memory Postgres using this repo's schema. The live databas
 - Prisma queries, raw SQL and transactions stay inside `ai_adoption`.
 - The restricted database role was refused when reading `public.users` and deleting from `public.leads`.
 
-Not tested yet: the same role setup on Neon's pooled connection. It is checked during the build on Docker Postgres behind PgBouncer in transaction mode, which is how Neon's pooled address works.
+The role setup was then tested during the build on Docker Postgres behind PgBouncer in transaction mode, which is how Neon's pooled address works: AI Adoption stayed inside its own tables. **Neon itself has not been tested**; the startup check refuses to switch AI Adoption on if its login reaches the wrong tables.
 
 ## Design
 
@@ -66,7 +65,7 @@ New folder `backend/src/modules/workspace/`:
 - Schema `ai_adoption` holds the same tables as `public`.
 - A separate database role can use only `ai_adoption`, with its `search_path` set to it.
 - `AI_ADOPTION_DATABASE_URL` holds that connection. **Unset means the feature is fully off.**
-- A setup script creates the schema, role, tables and missing index, adds the default call outcomes, and marks existing migrations as applied. It shows what it would do unless run with `--apply`.
+- A setup script creates the schema, role, tables and what only the migrations contain (one index, one trigger), adds the default call outcomes and the three built-in segments, and marks existing migrations as applied. It shows what it would do unless run with `--apply`.
 - Every later migration must run on both schemas; one command does this.
 - At startup, if the AI Adoption connection fails or its migrations are behind, only AI Adoption is switched off, with a clear log line. The main CRM still starts.
 
@@ -102,6 +101,8 @@ New folder `backend/src/modules/workspace/`:
 
 **Delivery and read receipts** go to the side that sent the message.
 
+**If AI Adoption's database stops answering**, the main CRM's own replies and receipts are not delayed; any other delivery is retried for about 3 minutes and then goes to the main CRM. Main's bulk sends go by main's own opt-outs meanwhile. AI Adoption never sends without main's.
+
 **Unchanged on the main side**
 - Raw webhook deliveries are still stored once, in the main tables.
 - Daily report replies are still checked in the main CRM.
@@ -109,7 +110,11 @@ New folder `backend/src/modules/workspace/`:
 
 **Bulk sending.** The two sides take turns in one sender, so their combined speed stays within today's limit.
 
-**Replies to bulk messages.** In the main CRM, a bulk send moves the chat to "Lead Distributors". On the AI Adoption side it stays in the normal Inbox, the Lead Distributors tab is hidden, and the automatic distributor reply is off.
+**One message per phone.** A campaign, like a bulk send, writes to a phone number once, however many leads have it.
+
+**Replies to bulk messages.** In the main CRM, a bulk send moves the chat to "Lead Distributors". On the AI Adoption side it stays in the normal Inbox, the Lead Distributors tab is hidden, and the automatic distributor reply is off. Chats where the customer has replied come first, the newest reply on top (owner's decision, 2026-12-29).
+
+**STOP replies** (added with the owner's approval). A reply of exactly STOP, or a tap on Meta's "Stop promotions" button, opts that phone number out on both sides. Every bulk send and campaign checks this when it is prepared and again before each message. START undoes it. A single template sent by hand and the main CRM's automations do not check it; the owner chose to leave that as it is. The number stays opted out when its lead is deleted (table `whatsapp_opt_outs`, on both sides).
 
 ### 6. Background jobs
 
@@ -121,7 +126,7 @@ New folder `backend/src/modules/workspace/`:
 - **Shared reputation.** Meta rates the number, not the project. Blocks or spam reports from AI Adoption's bulk messages can lower the sending limit for the main CRM too.
 - **Shared business name.** AI Adoption's recipients see the existing number and its display name.
 - **People on both lists.** After an AI Adoption bulk send, a customer's next typed message goes to AI Adoption (rule 3), even if a telecaller was chatting with them. It returns to the main CRM once the main CRM messages them again.
-- **Opt-outs.** The CRM checks for opted-out contacts, but no code records an opt-out when someone replies STOP. This is already true today and matters more with a second sender.
+- **Opt-outs.** Only an exact STOP is understood. Someone who writes "please don't message me again" has to be handled by a person.
 
 ## Testing
 

@@ -68,7 +68,16 @@ export function restoreSession(): Promise<boolean> {
     refreshing = axios
       .post<{ data: { accessToken: string; user: CurrentUser } }>(`${BACKEND_URL}/auth/refresh`, {}, { headers: AJAX_HEADERS, withCredentials: true, timeout: REFRESH_TIMEOUT_MS })
       .then((res) => {
-        useAuthStore.getState().setSession(res.data.data.accessToken, res.data.data.user);
+        const { token, user: before } = useAuthStore.getState();
+        const { accessToken, user } = res.data.data;
+        useAuthStore.getState().setSession(accessToken, user);
+        // Another tab signed in as someone else (all tabs share one sign-in). This page still shows the previous user's data, maybe the other side's: load it afresh, and never answer,
+        // so that a request waiting for this renewal is not sent as the new user.
+        if (token && before && (before.id !== user.id || before.workspace !== user.workspace)) {
+          // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full page load on purpose: it drops everything held in memory
+          window.location.assign("/dashboard");
+          return new Promise<boolean>(() => {});
+        }
         return true;
       })
       .catch((error) => {

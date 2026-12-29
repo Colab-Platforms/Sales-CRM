@@ -12,8 +12,9 @@ export interface ProcessorDeps {
   store: WebhookStore;
   provider: WhatsAppProvider;
   persist: {
-    message(m: NormalizedIncomingMessage): Promise<void>;
-    status(s: NormalizedStatusUpdate): Promise<void>;
+    /** `attempt`: which try of this delivery it is, from 1. */
+    message(m: NormalizedIncomingMessage, attempt: number): Promise<void>;
+    status(s: NormalizedStatusUpdate, attempt: number): Promise<void>;
   };
   now?: () => Date;
 }
@@ -29,8 +30,8 @@ export async function processWhatsAppWebhookEvent(id: string, deps: ProcessorDep
     const messages = deps.provider.parseIncomingWebhook(event.payload);
     const statuses = deps.provider.parseDeliveryStatusWebhook(event.payload);
 
-    for (const m of messages) await deps.persist.message(m);
-    for (const s of statuses) await deps.persist.status(s);
+    for (const m of messages) await deps.persist.message(m, event.attempts);
+    for (const s of statuses) await deps.persist.status(s, event.attempts);
 
     const handled = messages.length > 0 || statuses.length > 0;
     await deps.store.complete(id, handled ? "PROCESSED" : "IGNORED", now());

@@ -2,7 +2,7 @@
 // Imports nothing that reads the environment, so a test can call startWorkspaceDatabase() before any app module reads the environment.
 //   docker run -d --name crm-ai-adoption-test-pg -e POSTGRES_PASSWORD=localtest -e POSTGRES_DB=crm_iso -p 127.0.0.1:5544:5432 postgres:17-alpine
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pg from "pg";
@@ -28,7 +28,12 @@ export function tablesSql(): string {
   if (!existsSync(cached)) {
     const partial = `${cached}.${randomUUID()}`; // test files run in parallel: never let one read a half-written file
     writeFileSync(partial, generateTablesSql());
-    renameSync(partial, cached);
+    try {
+      renameSync(partial, cached);
+    } catch (error) {
+      rmSync(partial, { force: true });
+      if (!existsSync(cached)) throw error; // Windows refuses to replace a file another test file is reading: that one has the same content
+    }
   }
   return readFileSync(cached, "utf8");
 }

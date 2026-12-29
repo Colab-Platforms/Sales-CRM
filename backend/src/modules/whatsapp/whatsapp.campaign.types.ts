@@ -65,6 +65,8 @@ export interface AudiencePreview {
   /** Excluded because CommunicationPreference marks them explicitly OPTED_OUT of WhatsApp - a compliance
    *  exclusion, never overridable by a filter. */
   excludedOptedOut: number;
+  /** Leads left out because an earlier one in the audience has the same phone. */
+  excludedDuplicatePhone: number;
 }
 
 export interface ListCampaignsQuery {

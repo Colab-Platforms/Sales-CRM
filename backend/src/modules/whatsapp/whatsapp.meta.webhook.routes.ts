@@ -36,11 +36,11 @@ async function process(eventId: string) {
       persist: {
         // AI Adoption shares this number: each message and receipt is saved on the side it belongs to. The delivery itself is stored once, in the main CRM.
         // A STOP counts on both sides, whichever one the message is saved on; if recording it fails, the delivery is retried (the saved message is not saved again).
-        message: async (m) => {
-          await runInWorkspace(await workspaceForInbound(m), () => service.recordInboundMessage("META", m));
-          await applyConsentKeyword(m.from, m.text ?? m.interactive?.text, m.timestamp);
+        message: async (m, attempt) => {
+          await runInWorkspace(await workspaceForInbound(m, attempt), () => service.recordInboundMessage("META", m));
+          await applyConsentKeyword(m.from, m.text ?? m.interactive?.text, m.timestamp, attempt);
         },
-        status: async (s) => runInWorkspace(await workspaceForStatus(s), () => service.recordStatusUpdate("META", s)),
+        status: async (s, attempt) => runInWorkspace(await workspaceForStatus(s, attempt), () => service.recordStatusUpdate("META", s)),
       },
     });
   } catch (error) {

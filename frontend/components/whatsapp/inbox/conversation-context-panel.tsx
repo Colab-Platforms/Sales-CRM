@@ -422,7 +422,7 @@ export function ConversationContextPanel({
             onEditContact={() => setEditContactOpen(true)}
           />
           <CustomerDetailsCard customer={data} />
-          <NextBestActionCard nba={data.nextBestAction} compact />
+          {isAi ? null : <NextBestActionCard nba={data.nextBestAction} compact />}
           {isAi ? null : <CustomerOrdersList orders={data.orders} compact />}
         </>
       )}

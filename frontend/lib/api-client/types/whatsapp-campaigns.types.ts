@@ -75,6 +75,7 @@ export interface AudiencePreview {
   sample: CustomerListItem[];
   excludedNoMobile: number;
   excludedOptedOut: number;
+  excludedDuplicatePhone?: number;
 }
 
 export interface ListCampaignsParams {

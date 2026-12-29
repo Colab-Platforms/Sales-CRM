@@ -297,6 +297,14 @@ model CommunicationPreference {
   @@map("communication_preferences")
 }
 
+// Numbers that opted out of WhatsApp and are on no lead: it was deleted since, or never existed (whatsapp.opt-out.ts). When imported (again), they must still not be messaged.
+model WhatsAppOptOut {
+  phone      String   @id @map("phone") @db.VarChar(20) // as normalizeMobile writes it
+  optedOutAt DateTime @map("opted_out_at")
+
+  @@map("whatsapp_opt_outs")
+}
+
 // 24/7 ABANDONED-LEAD POOL (migration 20261102000000). A fixed list of telecallers who each receive new abandoned leads in round-robin order, whether or not they are present, on shift or online.
 // `AbandonedPoolState` is the single switch + persisted cursor (one row; missing or disabled = the pool does nothing and the existing manager / salesperson auto-assign stays as it was); the row is locked
 // (SELECT ... FOR UPDATE) while a lead is assigned so concurrent assignments are serialised and the sequence survives restarts. User ids are plain ids (no relation), like ownerId elsewhere: the service re-reads each

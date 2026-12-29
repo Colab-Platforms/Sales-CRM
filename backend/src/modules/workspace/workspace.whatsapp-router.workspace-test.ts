@@ -121,11 +121,20 @@ describe("which side an incoming message belongs to", () => {
     assert.equal(await workspaceForStatus({ providerMessageId: "AI-1" }), "ai_adoption");
     assert.equal(await workspaceForStatus({ providerMessageId: "REPORT-1" }), "main");
   });
-  it("is not guessed when the AI Adoption database cannot answer: the delivery is retried instead", async () => {
+  it("while the AI Adoption database cannot answer: main's own at once; anything else is retried twice, then goes to main", async () => {
+    await sent("main", "MAIN-1", 5);
+    await sent("main", "IN-1", 5, { direction: "INBOUND" });
     const unreachable = createDatabaseClient("postgresql://x:y@127.0.0.1:1/none", { schema: "ai_adoption" });
     setAiAdoptionClient(unreachable);
-    await assert.rejects(workspaceForInbound(inbound()));
-    await assert.rejects(workspaceForStatus({ providerMessageId: "X" }));
+    assert.equal(await workspaceForInbound(inbound({ replyToProviderMessageId: "MAIN-1" })), "main");
+    assert.equal(await workspaceForInbound(inbound({ providerMessageId: "IN-1" })), "main");
+    assert.equal(await workspaceForStatus({ providerMessageId: "MAIN-1" }), "main");
+    for (const attempt of [1, 2]) {
+      await assert.rejects(workspaceForInbound(inbound(), attempt));
+      await assert.rejects(workspaceForStatus({ providerMessageId: "X" }, attempt));
+    }
+    assert.equal(await workspaceForInbound(inbound(), 3), "main");
+    assert.equal(await workspaceForStatus({ providerMessageId: "X" }, 3), "main");
     await unreachable.$disconnect();
   });
 });

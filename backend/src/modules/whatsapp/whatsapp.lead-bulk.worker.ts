@@ -36,6 +36,8 @@ export interface WorkerDeps {
   now?: () => Date;
   intervalMs?: number;
   budgetMs?: number;
+  /** Asked before every message: true ends the tick after the current one (shutdown). What is left stays PENDING. */
+  stopping?: () => boolean;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -157,8 +159,10 @@ export async function tickLeadBulk(db: DbClient = prisma, deps: WorkerDeps = {})
   const jobs = await db.whatsAppCampaign.findMany({ where: { kind: "LEAD_BULK", status: "RUNNING" }, orderBy: { createdAt: "asc" }, select: { id: true, templateId: true, createdById: true, config: true, pausedUntil: true, backoffStep: true, template: { select: { status: true, name: true, category: true } } } });
   const started = now().getTime();
 
+  const mustEnd = () => now().getTime() - started >= budget || deps.stopping?.() === true;
+
   for (const job of jobs) {
-    if (now().getTime() - started >= budget) {
+    if (mustEnd()) {
       result.more = true;
       break;
     }
@@ -181,7 +185,7 @@ export async function tickLeadBulk(db: DbClient = prisma, deps: WorkerDeps = {})
     let handled = 0;
 
     for (;;) {
-      if (now().getTime() - started >= budget) {
+      if (mustEnd()) {
         result.more = true;
         break;
       }
@@ -245,6 +249,8 @@ async function isPaused(db: DbClient, id: string, at: Date): Promise<boolean> {
 export interface LeadBulkSchedulerHandle {
   tick: () => Promise<void>;
   stop: () => void;
+  /** Stops, and waits for the message that is being sent: ended half-way, it could be sent a second time after the restart. */
+  drain: () => Promise<void>;
 }
 
 let activeKick: (() => void) | null = null;
@@ -268,12 +274,13 @@ export function startLeadBulkScheduler(): LeadBulkSchedulerHandle {
     timer.unref();
   };
 
-  const tick = async (): Promise<void> => {
-    if (running || stopped) return;
+  let work: Promise<void> = Promise.resolve();
+  const tick = (): Promise<void> => (running || stopped ? Promise.resolve() : (work = run()));
+  const run = async (): Promise<void> => {
     running = true;
     kicked = false;
     const sides = Object.values(await forEachWorkspace("WhatsApp bulk sweep", async () => {
-      const r = await tickLeadBulk();
+      const r = await tickLeadBulk(prisma, { stopping: () => stopped });
       if (r.sent || r.skipped || r.failed || r.throttled || r.completed || r.recovered) logger.info(`WhatsApp bulk sweep: sent ${r.sent}, skipped ${r.skipped}, failed ${r.failed}, throttled ${r.throttled}, completed ${r.completed}, recovered ${r.recovered}`);
       return r;
     }));
@@ -290,13 +297,11 @@ export function startLeadBulkScheduler(): LeadBulkSchedulerHandle {
     schedule(0);
   };
   schedule(5000); // pick up jobs a restart interrupted
-  return {
-    tick,
-    stop: () => {
-      stopped = true;
-      activeKick = null;
-      clearInterval(sweep);
-      if (timer) clearTimeout(timer);
-    },
+  const stop = () => {
+    stopped = true;
+    activeKick = null;
+    clearInterval(sweep);
+    if (timer) clearTimeout(timer);
   };
+  return { tick, stop, drain: () => (stop(), work) };
 }

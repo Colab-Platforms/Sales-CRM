@@ -14,6 +14,7 @@ import { useLeadBulkCancelMutation, useLeadBulkCreateMutation, useLeadBulkPrevie
 import { isJobActive, leadBulkJobQueryOptions, leadBulkRecipientsQueryOptions } from "@/lib/api-client/queries/whatsapp-lead-bulk.queries";
 import { whatsappTemplateListQueryOptions } from "@/lib/api-client/queries/whatsapp-templates.queries";
 import type { LeadBulkPreview, LeadBulkProgress, LeadBulkRecipientClass, LeadBulkSelection } from "@/lib/api-client/types/whatsapp-lead-bulk.types";
+import { useIsAiAdoption } from "@/lib/workspace";
 
 const PREVIEW_DEBOUNCE_MS = 400;
 
@@ -64,6 +65,7 @@ export function BulkWhatsAppDialog({
   selectedCount: number;
   onFinished?: () => void;
 }) {
+  const isAi = useIsAiAdoption();
   const [templateId, setTemplateId] = useState("");
   const [manualValues, setManualValues] = useState<Record<string, string>>({});
   const [fallbackValues, setFallbackValues] = useState<Record<string, string>>({});
@@ -170,7 +172,7 @@ export function BulkWhatsAppDialog({
         ) : confirming && review ? (
           <div className="grid gap-3 py-2" data-testid="bulk-wa-confirm">
             <p className="text-sm">
-              You are about to send <strong>{review.template.name}</strong> to <strong>{ready.toLocaleString("en-IN")}</strong> distributor{ready === 1 ? "" : "s"} on WhatsApp.
+              You are about to send <strong>{review.template.name}</strong> to <strong>{ready.toLocaleString("en-IN")}</strong> {isAi ? "lead" : "distributor"}{ready === 1 ? "" : "s"} on WhatsApp.
             </p>
             {review.samples[0] ? <MessageBubble title={`Example for ${review.samples[0].name}`} body={review.samples[0].body} /> : null}
             <p className="text-xs text-muted-foreground">

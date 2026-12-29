@@ -91,6 +91,11 @@ export function WhatsAppCampaignCreateView() {
   }
 
   const preview = previewMutation.data;
+  const excluded = [
+    preview?.excludedNoMobile ? `${preview.excludedNoMobile} excluded (no WhatsApp/mobile number on file)` : null,
+    preview?.excludedOptedOut ? `${preview.excludedOptedOut} excluded (opted out of WhatsApp)` : null,
+    preview?.excludedDuplicatePhone ? `${preview.excludedDuplicatePhone} excluded (same phone number as another customer here)` : null,
+  ].filter(Boolean).join("; ");
   const canCreate = name.trim().length > 0 && Boolean(templateId) && !createMutation.isPending;
 
   return (
@@ -148,13 +153,7 @@ export function WhatsAppCampaignCreateView() {
               <p>
                 <span className="font-medium">{preview.count}</span> customer{preview.count === 1 ? "" : "s"} will receive this campaign.
               </p>
-              {preview.excludedNoMobile > 0 || preview.excludedOptedOut > 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  {preview.excludedNoMobile > 0 ? `${preview.excludedNoMobile} excluded (no WhatsApp/mobile number on file)` : ""}
-                  {preview.excludedNoMobile > 0 && preview.excludedOptedOut > 0 ? "; " : ""}
-                  {preview.excludedOptedOut > 0 ? `${preview.excludedOptedOut} excluded (opted out of WhatsApp)` : ""}
-                </p>
-              ) : null}
+              {excluded ? <p className="text-xs text-muted-foreground">{excluded}</p> : null}
               {preview.sample.length > 0 ? (
                 <ul className="list-inside list-disc text-muted-foreground">
                   {preview.sample.map((s) => (

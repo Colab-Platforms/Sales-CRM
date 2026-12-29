@@ -29,7 +29,7 @@ import { googleLplWebhook } from "./modules/lead/lpl/lpl.routes.js";
 import { startLplSync } from "./modules/lead/lpl/lpl.sync.js";
 import { startLifecycleAutomationScheduler } from "./modules/whatsapp/whatsapp.automation.scheduler.js";
 import { startCampaignScheduler } from "./modules/whatsapp/whatsapp.campaign.scheduler.js";
-import { startLeadBulkScheduler } from "./modules/whatsapp/whatsapp.lead-bulk.worker.js";
+import { startLeadBulkScheduler, type LeadBulkSchedulerHandle } from "./modules/whatsapp/whatsapp.lead-bulk.worker.js";
 import { startFollowupSweeper } from "./modules/whatsapp/whatsapp.followup.service.js";
 import { startReportAutomationScheduler } from "./modules/report-automation/report-automation.scheduler.js";
 import { startAbandonedPoolSweep } from "./modules/abandonment/abandonment.pool.scheduler.js";
@@ -112,6 +112,7 @@ await startAiAdoption(process.env, {
 });
 
 const PORT = process.env.PORT || 5000;
+let bulkSender: LeadBulkSchedulerHandle | undefined;
 const server = app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
   attendanceService.start();
@@ -138,7 +139,7 @@ const server = app.listen(PORT, () => {
   startOmsForwardWorker(); // independent OMS forwarding; no-op when OMS_WHATSAPP_FORWARD_URL/SALES_CRM_FORWARD_SECRET aren't set
   startLifecycleAutomationScheduler();
   startCampaignScheduler();
-  startLeadBulkScheduler(); // paced, resumable bulk template sends started from All Leads
+  bulkSender = startLeadBulkScheduler(); // paced, resumable bulk template sends started from All Leads
   startFollowupSweeper(); // settles interrupted distributor follow-ups and resumes untried ones
   startReportAutomationScheduler(); // daily WhatsApp telecaller report (Admin / Manager automation)
   resumeInterruptedImports().then((n) => n > 0 && console.log(`[lead-import] resumed ${n} interrupted import(s)`)).catch((error) => console.error("[lead-import] could not resume interrupted imports:", error)); // continues file imports a restart cut short
@@ -154,4 +155,4 @@ configureServerTimeouts(server);
 startProcessDiagnostics({ activeRequests: () => requestLog.activeCount() });
 
 // Redeploys send SIGTERM: stop taking connections and give in-flight WhatsApp work (e.g. a report released by a reply) up to 10 s to finish, then exit.
-installGracefulShutdown({ server, drain: async () => { await drainWhatsAppBackgroundWork(); await releaseRunningExports(); }, timeoutMs: 10_000 }); // exports running here go back to the queue at once
+installGracefulShutdown({ server, drain: async () => { await Promise.all([drainWhatsAppBackgroundWork(), bulkSender?.drain()]); await releaseRunningExports(); }, timeoutMs: 10_000 }); // exports running here go back to the queue at once

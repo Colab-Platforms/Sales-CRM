@@ -52,6 +52,7 @@ import type {
   BulkUpdateStatusBody,
 } from "./lead.types.js";
 import { publicMessage } from "../../utils/publicErrors.js";
+import { keepOptOutsOfDeletedLeads } from "../whatsapp/whatsapp.opt-out.js";
 
 type TxClient = Prisma.TransactionClient;
 
@@ -623,6 +624,7 @@ class LeadService {
     await tx.activity.deleteMany({ where: { leadId: { in: ids } } });
     await tx.interestedLeadPeriod.deleteMany({ where: { leadId: { in: ids } } });
     await tx.leadAssignment.deleteMany({ where: { leadId: { in: ids } } });
+    await keepOptOutsOfDeletedLeads(tx, ids);
     await tx.communicationPreference.deleteMany({ where: { leadId: { in: ids } } });
     await tx.task.deleteMany({ where: { leadId: { in: ids } } });
   }
