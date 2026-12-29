@@ -90,9 +90,11 @@ function LeadsPageContent() {
   const useFilter = allMatching;
   const selectedCount = useFilter ? total : selectedIds.size;
 
+  // Messaging every lead at once needs at least one filter in the main CRM; AI Adoption may send to its whole list.
+  const messageFilter = bulkMessageFilterOf(filters, isAiAdoptionUser(user));
+
   function openWhatsApp() {
-    // Messaging every lead at once is never allowed: a filter-wide selection needs at least one filter.
-    if (useFilter && !bulkMessageFilterOf(filters)) {
+    if (useFilter && !messageFilter) {
       toast.error("Apply a filter or search first: a WhatsApp template cannot be sent to every lead at once.");
       return;
     }
@@ -282,7 +284,7 @@ function LeadsPageContent() {
           open={whatsAppOpen}
           onOpenChange={setWhatsAppOpen}
           // every lead matching the page's COMPLETE filter set (AI Agent filters included), or the explicitly ticked leads
-          selection={useFilter ? { filter: (bulkMessageFilterOf(filters) ?? {}) as never } : { leadIds: [...selectedIds] }}
+          selection={useFilter ? { filter: (messageFilter ?? {}) as never } : { leadIds: [...selectedIds] }}
           selectedCount={selectedCount}
           onFinished={clearSelection}
         />

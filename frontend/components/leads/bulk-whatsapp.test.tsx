@@ -39,6 +39,10 @@ describe("selecting everything that matches the filters", () => {
     const assignFilter = idFilterOf(filters) as Record<string, string>;
     assert.ok(!("aiAgent" in assignFilter), "documents why the message filter is a separate, complete one");
   });
+  it("AI Adoption may message every lead without a filter; active filters still count", () => {
+    assert.deepEqual(bulkMessageFilterOf({}, true), {});
+    assert.deepEqual(bulkMessageFilterOf({ name: "", segmentId: "seg-1" }, true), { segmentId: "seg-1" });
+  });
   it("no active filter means no filter-wide selection", () => {
     assert.equal(bulkMessageFilterOf({}), null);
     assert.equal(bulkMessageFilterOf({ name: "" }), null);
