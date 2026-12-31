@@ -47,6 +47,15 @@ export interface CreateAdminBody {
   phone: string;
 }
 
+/** Edit an Admin account: profile and status only. The password has its own endpoint and the role can never be changed here. */
+export interface UpdateAdminBody {
+  name?: string;
+  username?: string;
+  email?: string;
+  phone?: string;
+  status?: "ACTIVE" | "INACTIVE";
+}
+
 export interface CreateRecruiterBody {
   name: string;
   username: string;

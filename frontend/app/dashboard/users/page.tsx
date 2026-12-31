@@ -5,11 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { BulkDeleteBar, DeleteUsersDialog, HeaderCheckbox, RowCheckbox, RowDeleteButton, type SelectableUser, type UserSelection } from "@/components/users/user-delete";
 import { toast } from "sonner";
-import { KeyRound, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { KeyRound, Pencil, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { ManageAccessModalContent } from "@/components/users/manage-access-dialog";
 import { accessSectionsQueryOptions, adminsQueryOptions, adminSalespersonsQueryOptions, hrQueryOptions, managersQueryOptions } from "@/lib/api-client/queries/admin.queries";
 import {
   useCreateAdminMutation,
+  useUpdateAdminMutation,
   useCreateHrMutation,
   useCreateManagerMutation,
   useCreateSalespersonMutation,
@@ -40,7 +41,7 @@ import {
 } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { AdminUser, HrUser, ManagerUser, SalespersonUser } from "@/lib/api-client/types/admin.types";
+import type { AdminUser, HrUser, ManagerUser, SalespersonUser, UpdateAdminPayload } from "@/lib/api-client/types/admin.types";
 
 interface AccountFieldErrors {
   name?: string;
@@ -450,8 +451,91 @@ function CreateAdminModalContent({ onDone }: { onDone: () => void }) {
   );
 }
 
+function EditAdminModalContent({ admin, isSelf, onDone }: { admin: AdminUser; isSelf: boolean; onDone: () => void }) {
+  const updateAdmin = useUpdateAdminMutation();
+  const [name, setName] = useState(admin.name);
+  const [username, setUsername] = useState(admin.username);
+  const [email, setEmail] = useState(admin.email ?? "");
+  const [phone, setPhone] = useState(admin.phone ?? "");
+  const [status, setStatus] = useState<"ACTIVE" | "INACTIVE">(admin.status === "ACTIVE" ? "ACTIVE" : "INACTIVE");
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    // only what changed is sent, so nothing else on the account can be touched
+    const payload: UpdateAdminPayload = {};
+    if (name.trim() !== admin.name) payload.name = name.trim();
+    if (username.trim().toLowerCase() !== admin.username) payload.username = username.trim();
+    if (email.trim().toLowerCase() !== (admin.email ?? "")) payload.email = email.trim();
+    if (phone.trim() !== (admin.phone ?? "")) payload.phone = phone.trim();
+    if (status !== (admin.status === "ACTIVE" ? "ACTIVE" : "INACTIVE")) payload.status = status;
+    if (Object.keys(payload).length === 0) {
+      toast.info("No changes to save.");
+      onDone();
+      return;
+    }
+    updateAdmin.mutate(
+      { id: admin.id, payload },
+      {
+        onSuccess: () => {
+          toast.success("Admin updated successfully.");
+          onDone();
+        },
+      },
+    );
+  }
+
+  return (
+    <DialogContent className="sm:max-w-[440px]">
+      <DialogHeader>
+        <DialogTitle>Edit Admin</DialogTitle>
+        <DialogDescription>Update the details of {admin.name}. Their password is changed separately with Change Password.</DialogDescription>
+      </DialogHeader>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor={`edit-admin-name-${admin.id}`}>Name</Label>
+          <Input id={`edit-admin-name-${admin.id}`} value={name} onChange={(e) => setName(e.target.value)} required minLength={2} maxLength={150} autoFocus />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`edit-admin-username-${admin.id}`}>Username</Label>
+          <Input id={`edit-admin-username-${admin.id}`} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="off" required minLength={3} maxLength={50} pattern="[A-Za-z0-9._\-]+" />
+          <p className="text-xs text-muted-foreground">Letters, numbers, dots, underscores and hyphens. This is what the admin signs in with.</p>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`edit-admin-email-${admin.id}`}>Email</Label>
+          <Input id={`edit-admin-email-${admin.id}`} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" required maxLength={255} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`edit-admin-phone-${admin.id}`}>Phone number</Label>
+          <Input id={`edit-admin-phone-${admin.id}`} value={phone} onChange={(e) => setPhone(e.target.value)} required minLength={7} maxLength={20} />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={`edit-admin-status-${admin.id}`}>Account status</Label>
+          <NativeSelect id={`edit-admin-status-${admin.id}`} value={status} onChange={(e) => setStatus(e.target.value as "ACTIVE" | "INACTIVE")} disabled={isSelf}>
+            <option value="ACTIVE">Active</option>
+            <option value="INACTIVE">Inactive</option>
+          </NativeSelect>
+          {isSelf ? <p className="text-xs text-muted-foreground">You cannot deactivate your own account.</p> : null}
+        </div>
+        {updateAdmin.error ? (
+          <div className="sketch-outline border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{getErrorMessage(updateAdmin.error, "Failed to update admin.")}</div>
+        ) : null}
+        <DialogFooter className="pt-2">
+          <Button type="button" variant="outline" onClick={onDone} disabled={updateAdmin.isPending}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={updateAdmin.isPending}>
+            {updateAdmin.isPending ? "Saving..." : "Save Changes"}
+          </Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  );
+}
+
 function AdminRow({ admin, selection }: { admin: AdminUser; selection: UserSelection }) {
   const isActive = admin.status === "ACTIVE";
+  const currentUserId = useAuth().user?.id;
+  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isPasswordDialogOpen, setIsPasswordDialogOpen] = useState(false);
   const resetAdminPassword = useResetAdminPasswordMutation();
 
@@ -469,7 +553,11 @@ function AdminRow({ admin, selection }: { admin: AdminUser; selection: UserSelec
           <Badge variant={isActive ? "default" : "secondary"}>{isActive ? "Active" : "Inactive"}</Badge>
         </TableCell>
         <TableCell className="pr-5 text-right">
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button size="sm" variant="outline" onClick={() => setIsEditDialogOpen(true)}>
+              <Pencil />
+              Edit
+            </Button>
             <Button size="sm" variant="outline" onClick={() => setIsPasswordDialogOpen(true)}>
               <KeyRound />
               Change Password
@@ -478,6 +566,10 @@ function AdminRow({ admin, selection }: { admin: AdminUser; selection: UserSelec
           </div>
         </TableCell>
       </TableRow>
+
+      <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
+        {isEditDialogOpen ? <EditAdminModalContent admin={admin} isSelf={admin.id === currentUserId} onDone={() => setIsEditDialogOpen(false)} /> : null}
+      </Dialog>
 
       <Dialog open={isPasswordDialogOpen} onOpenChange={setIsPasswordDialogOpen}>
         {isPasswordDialogOpen ? (

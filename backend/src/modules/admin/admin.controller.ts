@@ -11,6 +11,7 @@ import {
   validateUpdateSalespersonSchema,
   validateCreateHrSchema,
   validateCreateAdminSchema,
+  validateUpdateAdminSchema,
   validateCreateRecruiterSchema,
   validateUpdateRecruiterSchema,
   validateCreateGroupSchema,
@@ -174,6 +175,20 @@ export const createAdmin = async (req: AuthRequest, res: Response): Promise<void
     }
     const result = await adminService.createAdmin(req.user!.id, value);
     sendResponse(res, true, result, "Admin created successfully.", STATUS_CODES.CREATED);
+  } catch (error: any) {
+    sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
+  }
+};
+
+export const updateAdmin = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { error, value } = validateUpdateAdminSchema(req.body);
+    if (error) {
+      sendResponse(res, false, null, error.message, STATUS_CODES.BAD_REQUEST);
+      return;
+    }
+    const result = await adminService.updateAdmin(req.user!.id, req.params.id as string, value);
+    sendResponse(res, true, result, "Admin updated successfully.", STATUS_CODES.OK);
   } catch (error: any) {
     sendResponse(res, false, null, error.message, error.statusCode ?? STATUS_CODES.SERVER_ERROR);
   }

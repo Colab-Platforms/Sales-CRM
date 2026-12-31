@@ -17,6 +17,7 @@ import type {
   CreateHrPayload,
   AdminUser,
   CreateAdminPayload,
+  UpdateAdminPayload,
   Group,
   CreateGroupPayload,
   UpdateGroupPayload,
@@ -136,6 +137,17 @@ export function useResetHrPasswordMutation() {
 export function useResetAdminPasswordMutation() {
   return useMutation<AdminUser, unknown, { id: string; payload: ResetPasswordPayload }>({
     mutationFn: ({ id, payload }) => adminApi.resetAdminPassword(id, payload),
+  });
+}
+
+export function useUpdateAdminMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation<AdminUser, unknown, { id: string; payload: UpdateAdminPayload }>({
+    mutationFn: ({ id, payload }) => adminApi.updateAdmin(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: adminKeys.admins() });
+    },
   });
 }
 

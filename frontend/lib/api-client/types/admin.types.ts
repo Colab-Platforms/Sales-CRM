@@ -101,6 +101,15 @@ export interface CreateAdminPayload {
   phone: string;
 }
 
+/** Edit an Admin: profile and status only (no password, no role). Send only what changed. */
+export interface UpdateAdminPayload {
+  name?: string;
+  username?: string;
+  email?: string;
+  phone?: string;
+  status?: "ACTIVE" | "INACTIVE";
+}
+
 export interface GroupMemberUser {
   id: string;
   name: string;

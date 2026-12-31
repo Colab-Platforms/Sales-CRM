@@ -11,6 +11,7 @@ import type {
   UpdateSalespersonBody,
   CreateHrBody,
   CreateAdminBody,
+  UpdateAdminBody,
   CreateRecruiterBody,
   UpdateRecruiterBody,
   CreateGroupBody,
@@ -349,6 +350,49 @@ class AdminService {
   async listAdmins() {
     const admins = await prisma.user.findMany({ where: { role: Role.ADMIN, status: { not: UserStatus.DELETED } }, orderBy: { createdAt: "desc" } });
     return admins.map((a) => ({ ...toPublicUser(a), email: a.email }));
+  }
+
+  /**
+   * Edit ONE admin account: name, username, email, phone, status. Only the fields sent are written, only that account (looked up by id and role, so another role is never reachable here), and never the
+   * password, role or sessions. Username / email / phone must not belong to anybody else. An admin cannot deactivate their own account, and the last active admin can never be deactivated.
+   */
+  async updateAdmin(actorId: string, id: string, data: UpdateAdminBody) {
+    const target = await prisma.user.findUnique({ where: { id } });
+    if (!target || target.role !== Role.ADMIN || target.status === UserStatus.DELETED) throw new ApiError("Admin not found", STATUS_CODES.NOT_FOUND);
+
+    if (data.status === UserStatus.INACTIVE && target.status === UserStatus.ACTIVE) {
+      if (target.id === actorId) throw new ApiError("You cannot deactivate your own account", STATUS_CODES.FORBIDDEN);
+      const activeAdmins = await prisma.user.count({ where: { role: Role.ADMIN, status: UserStatus.ACTIVE } });
+      if (activeAdmins <= 1) throw new ApiError("Cannot deactivate the last active Admin", STATUS_CODES.FORBIDDEN);
+    }
+
+    const username = await usernameChange(id, data.username, target.username);
+    if (data.email !== undefined && data.email !== target.email) {
+      const taken = await prisma.user.findFirst({ where: { email: data.email, id: { not: id } }, select: { id: true } });
+      if (taken) throw new ApiError("Email already in use", STATUS_CODES.CONFLICT);
+    }
+    if (data.phone !== undefined && data.phone !== target.phone) {
+      const taken = await prisma.user.findFirst({ where: { phone: data.phone, id: { not: id } }, select: { id: true } });
+      if (taken) throw new ApiError("Mobile number already in use", STATUS_CODES.CONFLICT);
+    }
+
+    try {
+      const updated = await prisma.user.update({
+        where: { id },
+        data: {
+          ...(data.name !== undefined ? { name: data.name } : {}),
+          ...(username !== undefined ? { username } : {}),
+          ...(data.email !== undefined ? { email: data.email } : {}),
+          ...(data.phone !== undefined ? { phone: data.phone } : {}),
+          ...(data.status !== undefined ? { status: data.status } : {}),
+        },
+      });
+      logger.info(`[admin] admin ${id} edited by ${actorId}: ${Object.keys(data).join(",")}`);
+      return { ...toPublicUser(updated), email: updated.email };
+    } catch (error) {
+      if (uniqueViolation(error)) throw new ApiError("Username or email already in use", STATUS_CODES.CONFLICT);
+      throw error;
+    }
   }
 
   // Password reset for HR and ADMIN accounts (route is ADMIN-only). The role is checked so this can't be used on any other account by id.

@@ -9,6 +9,7 @@ import type {
   UpdateSalespersonBody,
   CreateHrBody,
   CreateAdminBody,
+  UpdateAdminBody,
   CreateRecruiterBody,
   UpdateRecruiterBody,
   CreateGroupBody,
@@ -41,6 +42,18 @@ const createAdminSchema = z
     phone: z.string().trim().min(7, "Enter a valid phone number").max(20, "Phone number is too long"),
   })
   .strict();
+
+// Strict: a role / password / any other field in the body is rejected, so this form can never change a role or touch a password.
+const updateAdminSchema = z
+  .object({
+    name: z.string().trim().min(2, "Name must be at least 2 characters").max(150, "Name is too long").optional(),
+    username: usernameSchema.optional(),
+    email: z.string().trim().toLowerCase().email("Enter a valid email address").max(255, "Email is too long").optional(),
+    phone: z.string().trim().min(7, "Enter a valid phone number").max(20, "Phone number is too long").optional(),
+    status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
+  })
+  .strict()
+  .refine((data) => Object.keys(data).length > 0, { message: "No fields to update" });
 
 const updateRecruiterSchema = z
   .object({
@@ -132,6 +145,8 @@ export const validateSectionAccessSchema = (body: unknown) => validateSchema<{ s
 export const validateCreateHrSchema = (body: unknown) => validateSchema<CreateHrBody>(createHrSchema, body);
 
 export const validateCreateAdminSchema = (body: unknown) => validateSchema<CreateAdminBody>(createAdminSchema, body);
+
+export const validateUpdateAdminSchema = (body: unknown) => validateSchema<UpdateAdminBody>(updateAdminSchema, body);
 
 export const validateCreateRecruiterSchema = (body: unknown) =>
   validateSchema<CreateRecruiterBody>(createHrSchema, body);

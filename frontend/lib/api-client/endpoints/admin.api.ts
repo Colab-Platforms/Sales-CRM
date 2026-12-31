@@ -15,6 +15,7 @@ import type {
   CreateHrPayload,
   AdminUser,
   CreateAdminPayload,
+  UpdateAdminPayload,
   Group,
   CreateGroupPayload,
   UpdateGroupPayload,
@@ -129,6 +130,11 @@ export const adminApi = {
 
   async listAdmins(): Promise<AdminUser[]> {
     const res = await apiClient.get<ApiEnvelope<AdminUser[]>>("/admin/admins");
+    return res.data.data;
+  },
+
+  async updateAdmin(id: string, payload: UpdateAdminPayload): Promise<AdminUser> {
+    const res = await apiClient.patch<ApiEnvelope<AdminUser>>(`/admin/admins/${id}`, payload);
     return res.data.data;
   },
 

@@ -17,6 +17,7 @@ import {
   listHr,
   createAdmin,
   listAdmins,
+  updateAdmin,
   createRecruiter,
   listRecruiters,
   updateRecruiter,
@@ -65,6 +66,7 @@ router.patch("/hr/:id/password", adminOnly, resetHrPassword);
 // Admin accounts: ADMIN only (HR and everyone else get 403). ADMIN is the top role; there is no SUPERADMIN.
 router.post("/admins", adminOnly, createAdmin);
 router.get("/admins", adminOnly, listAdmins);
+router.patch("/admins/:id", adminOnly, updateAdmin);
 router.patch("/admins/:id/password", adminOnly, resetAdminPassword);
 
 // Recruiters (they call job applicants): ADMIN + HR.
